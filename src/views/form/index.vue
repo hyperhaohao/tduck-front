@@ -2,7 +2,7 @@
   <div class="form-index-container">
     <header class="form-editor-header">
       <div class="header-left">
-        <div class="back-btn" @click="$router.back(-1)" title="返回">
+        <div class="back-btn" @click="handleBack" title="返回">
           <i class="el-icon-back" />
         </div>
         <div class="logo-wrapper" @click="goHome">
@@ -10,6 +10,13 @@
         </div>
       </div>
       <div class="header-right">
+        <el-tag
+          v-if="formStatus !== null"
+          class="publish-status-tag"
+          size="small"
+          :type="publishStatusTagType"
+          >{{ publishStatusText }}</el-tag
+        >
         <el-button
           v-if="canUseAi"
           round
@@ -30,6 +37,17 @@
           @click="previewDialogVisible = true"
         >
           预览
+        </el-button>
+        <el-button
+          v-if="showPublishAction"
+          round
+          class="action-btn"
+          type="primary"
+          :loading="publishing"
+          icon="el-icon-upload2"
+          @click="publishNow"
+        >
+          发布
         </el-button>
         <el-button
           v-if="isGlobal"
@@ -88,6 +106,7 @@
 import PreView from '@/views/form/preview'
 import TemplateCreate from '@/views/project/template/create'
 import DesignerChat from '@/views/ai/form/DesignerChat.vue'
+import { getFormStatusRequest, publishFormRequest } from '@/api/project/publish'
 import { demandState } from '@/utils/demand'
 
 export default {
@@ -101,6 +120,12 @@ export default {
       editorKey: 0,
       defaultActiveMenu: 'editor',
       projectKey: null,
+      formStatus: null,
+      publishing: false,
+      dirty: false,
+      lastUpdateTime: '',
+      justPublishedUntil: 0,
+      statusTimer: null,
       menuItemList: [
         {
           title: '编辑',
@@ -152,7 +177,33 @@ export default {
       return this.menuItemList.filter(
         (item) => !['/project/form/data', '/project/form/statistics'].includes(item.route)
       )
+    },
+    publishStatusText() {
+      if (this.formStatus === 2) return '已发布'
+      if (this.formStatus === 3) return '已停止发布'
+      if (this.formStatus === 1) return '未发布'
+      return '状态未知'
+    },
+    publishStatusTagType() {
+      if (this.formStatus === 2) return 'success'
+      if (this.formStatus === 3) return 'warning'
+      return 'info'
+    },
+    showPublishAction() {
+      return this.dirty || (this.formStatus !== null && this.formStatus !== 2)
     }
+  },
+  watch: {
+    $route() {
+      this.refreshStatus()
+    }
+  },
+  mounted() {
+    this.refreshStatus()
+    this.statusTimer = window.setInterval(this.refreshStatus, 4000)
+  },
+  beforeDestroy() {
+    if (this.statusTimer) window.clearInterval(this.statusTimer)
   },
   created() {
     this.projectKey = this.$route.query.key
@@ -168,6 +219,80 @@ export default {
       this.$router.push({
         path: demandState.enabled && !demandState.global ? '/demand/admin' : '/home'
       })
+    },
+    async refreshStatus() {
+      if (!this.projectKey) return
+      try {
+        const res = await getFormStatusRequest(this.projectKey)
+        const data = (res && res.data) || {}
+        this.formStatus =
+          data.status === undefined || data.status === null ? null : Number(data.status)
+        const updateTime = data.updateTime || ''
+        if (this.lastUpdateTime && updateTime && updateTime !== this.lastUpdateTime) {
+          // 发布后的保存回写可能晚于发布响应，窗口内只同步时间，不重复标记改动。
+          if (Date.now() >= this.justPublishedUntil) this.dirty = true
+        }
+        if (updateTime) this.lastUpdateTime = updateTime
+      } catch (e) {
+        /* 状态查询失败时保持上次状态 */
+      }
+    },
+    publishNow() {
+      return this.saveAndPublish({ leave: false })
+    },
+    async formUpdateTime() {
+      try {
+        const res = await getFormStatusRequest(this.projectKey)
+        const data = (res && res.data) || {}
+        return data.updateTime || ''
+      } catch (e) {
+        return ''
+      }
+    },
+    async waitForSaved(before) {
+      const deadline = Date.now() + 2000
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        const latest = await this.formUpdateTime()
+        if (latest && latest !== before) return true
+      }
+      return false
+    },
+    async saveAndPublish({ leave }) {
+      if (this.publishing || !this.projectKey) return
+      this.publishing = true
+      try {
+        if (this.$route.path.indexOf('/project/form/editor') === 0) {
+          // 标题/描述保存是 200ms 尾随防抖，等 updateTime 变化确认落库后再发布。
+          const before = await this.formUpdateTime()
+          window.dispatchEvent(new CustomEvent('designer:save-now'))
+          await this.waitForSaved(before)
+        }
+        await publishFormRequest({ formKey: this.projectKey })
+        this.justPublishedUntil = Date.now() + 3000
+        await this.refreshStatus()
+        this.dirty = false
+        this.$message.success('已保存并发布')
+        if (leave) this.$router.back(-1)
+      } catch (e) {
+        /* 全局拦截器已提示错误 */
+      } finally {
+        this.publishing = false
+      }
+    },
+    handleBack() {
+      const needsPublish = this.dirty || (this.formStatus !== null && this.formStatus !== 2)
+      if (!needsPublish) {
+        this.$router.back(-1)
+        return
+      }
+      this.$confirm('检测到本次修改，返回前是否保存并发布？', '保存并发布', {
+        confirmButtonText: '保存并发布',
+        cancelButtonText: '取消',
+        type: 'warning'
+      })
+        .then(() => this.saveAndPublish({ leave: true }))
+        .catch(() => {})
     },
     handleAiApplied() {
       this.editorKey += 1
@@ -273,6 +398,10 @@ export default {
     display: flex;
     align-items: center;
     gap: 12px;
+
+    .publish-status-tag {
+      flex-shrink: 0;
+    }
 
     .action-btn {
       border-radius: 8px;

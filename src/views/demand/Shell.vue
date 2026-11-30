@@ -776,6 +776,10 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 末尾占位列只用于吸收剩余宽度，不参与横向撑开。 */
+.demand-page .demand-table-compact .cell {
+  min-width: 0;
+}
 .demand-table-compact .request-title,
 .demand-table-compact .request-meta {
   display: block;

@@ -15,6 +15,7 @@ function capabilityResponse(role, opts = {}) {
   const roles = {
     all: { admin: true, documentAccess: true, formManage: true, org: true, userManage: true, global: true, handler: true, manage: true },
     assigned: { admin: true, documentAccess: true, formManage: true, org: false, userManage: false, global: false, handler: true, manage: true },
+    handlerOnly: { admin: true, documentAccess: true, formManage: false, org: false, userManage: false, global: false, handler: true, manage: false },
     manager: { admin: true, documentAccess: true, formManage: false, org: false, userManage: false, global: false, handler: true, manage: true },
     consoleOnly: { admin: true, documentAccess: true, formManage: false, org: false, userManage: false, global: false, handler: false, manage: false },
     orgOnly: { admin: true, documentAccess: true, formManage: false, org: true, userManage: false, global: false, handler: false, manage: false },
@@ -523,7 +524,25 @@ async function mockApi(page, role = 'all', opts = {}) {
     else if (api === '/demand-api/admin/dingtalk/local-users') data = dingtalkLocalSeed
     else if (api === '/demand-api/admin/forms/deleted') data = deletedForms
     else if (/^\/demand-api\/forms\/[^/]+\/handlers$/.test(api)) data = [{ userId: '30', name: '测试经办人' }]
-    else if (/^\/demand-api\/forms\//.test(api)) data = { managed: true, allowAnonymous: api.endsWith('/A') }
+    else if (/^\/demand-api\/admin\/forms\/[^/]+\/column-config$/.test(api)) {
+      if (route.request().method() === 'POST') {
+        calls.push({ type: 'saveColumnConfig', body: route.request().postDataJSON() })
+        data = null
+      } else {
+        data = {
+          columnConfig: options.adminColumnConfig || [
+            { key: 'title', label: '需求', type: 'SYSTEM' },
+            { key: 'submitterName', label: '填报者', type: 'SYSTEM' },
+            { key: 'decision', label: '采纳结果', type: 'SYSTEM' },
+            { key: 'progress', label: '实施进度', type: 'SYSTEM' },
+            { key: 'createTime', label: '提报时间', type: 'SYSTEM' },
+            { key: 'replyTime', label: '回复时间', type: 'SYSTEM' }
+          ],
+          fieldOptions: [{ value: 'score', label: '评分', type: 'INPUT' }]
+        }
+      }
+    }
+    else if (/^\/demand-api\/forms\//.test(api)) data = { managed: true, allowAnonymous: api.endsWith('/A'), ...(options.formColumnConfig ? { columnConfig: options.formColumnConfig } : {}) }
     else if (api === '/demand-api/requests') {
       const formKey = url.searchParams.get('formKey')
       const scope = url.searchParams.get('scope')
@@ -545,9 +564,10 @@ async function mockApi(page, role = 'all', opts = {}) {
       const collectOnly = !!options.collectOnly
       const all = [{ formKey: 'A', formName: '信息化需求征集', total: 2, unread: 1, pending: 1, lastUpdate: '2026-11-13 09:00:00', canManage, collectOnly }, { formKey: 'B', formName: '设备改善需求征集', total: 1, unread: 0, pending: 1, lastUpdate: '2026-11-12 09:00:00', canManage, collectOnly }]
       const pending = { ...all[0], unread: options.collectOnly ? 1 : 0, pending: 2, collectOnly }
+      const handled = { ...all[0], total: 2, unread: 0, pending: 1, canManage, collectOnly }
       data = scope === 'approval'
         ? [{ ...all[0], total: 1, unread: 0, pending: 1, collectOnly: false, approvalStatus: 'PENDING', approvalMode: options.approvalMode || 'DIRECT', approvalStep: options.approvalStep || 1, approvalDeptName: options.approvalDeptName || '技术部', approvalApprovers: options.approvalApprovers || ['人员20'] }]
-        : scope === 'pending' ? [pending] : role === 'assigned' ? [all[0]] : all
+        : scope === 'handled' ? [handled] : scope === 'table' && role === 'handlerOnly' ? [] : scope === 'pending' ? [pending] : role === 'assigned' ? [all[0]] : all
     }
     else if (api === '/demand-api/requests/demand-1') data = detail
     else if (api === '/demand-api/admin/forms/A/members') data = memberGrants
@@ -731,10 +751,12 @@ test('wide tables cap the demand title column', async ({ page }) => {
     return { title: head ? head.getBoundingClientRect().width : 0, scroll: body.scrollWidth, client: body.clientWidth }
   })
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
   let size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
   await page.goto('/demand/admin'); await page.getByText('需求总表与公示审核', { exact: true }).click(); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
   size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
 })
 test('pending toolbar does not overlap and tables show submit/reply times', async ({ page }) => {
@@ -742,7 +764,7 @@ test('pending toolbar does not overlap and tables show submit/reply times', asyn
   let listUrl = ''; page.on('request', req => { if (req.url().includes('/demand-api/requests?') && !req.url().includes('/summary')) listUrl = req.url() })
   await page.goto('/demand/pending'); await expect(page.getByRole('heading', { name: '待我处理', exact: true })).toBeVisible(); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await expect(page.getByRole('columnheader', { name: '提报时间' })).toBeVisible(); await expect(page.getByRole('columnheader', { name: '回复时间' })).toBeVisible()
-  const pillStyle = await page.locator('.demand-page > .el-radio-group').evaluate(el => {
+  const pillStyle = await page.locator('.demand-page > .el-radio-group').first().evaluate(el => {
     const active = getComputedStyle(el.querySelector('.el-radio-button.is-active .el-radio-button__inner'))
     const idle = getComputedStyle(el.querySelector('.el-radio-button:not(.is-active) .el-radio-button__inner'))
     return { gap: getComputedStyle(el).columnGap, activeBg: active.backgroundColor, idleBg: idle.backgroundColor, activeBorder: active.borderTopWidth }
@@ -964,6 +986,7 @@ test('small phone at 320px keeps navigation and detail within viewport', async (
 test('pending meta line stays single-line and rows keep compact height', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
   const meta = page.locator('.demand-list-desktop .request-meta').nth(1)
   await expect(meta).toHaveAttribute('title', 'REQ-20261113-TEST003 · 信息化需求征集与设备改善需求联合征集（超长名称用于验证省略）')
   const style = await meta.evaluate(el => { const s = getComputedStyle(el); return { whiteSpace: s.whiteSpace, textOverflow: s.textOverflow, scroll: el.scrollWidth, client: el.clientWidth } })
@@ -979,8 +1002,8 @@ test('desktop export downloads filtered xlsx for pending, publications and admin
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await page.getByPlaceholder('搜索标题、编号或收集单').fill('设备')
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-30'] })
-  let file = await download('导出 Excel'); expect(file.suggestedFilename()).toMatch(/^待我处理-\d{8}-\d{4}\.xlsx$/)
-  expect(urls[urls.length - 1]).toContain('scope=pending'); expect(urls[urls.length - 1]).toContain('formKey=A'); expect(urls[urls.length - 1]).toContain('keyword=设备'); expect(urls[urls.length - 1]).toContain('submitStart=2026-11-01'); expect(urls[urls.length - 1]).not.toContain('page=')
+  let file = await download('导出 Excel'); expect(file.suggestedFilename()).toMatch(/^需求总表-\d{8}-\d{4}\.xlsx$/)
+  expect(urls[urls.length - 1]).toContain('scope=table'); expect(urls[urls.length - 1]).toContain('status=open'); expect(urls[urls.length - 1]).toContain('formKey=A'); expect(urls[urls.length - 1]).toContain('keyword=设备'); expect(urls[urls.length - 1]).toContain('submitStart=2026-11-01'); expect(urls[urls.length - 1]).not.toContain('page=')
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await page.getByPlaceholder('搜索公示标题或摘要').fill('设备')
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-30'] })
@@ -1217,7 +1240,8 @@ test('admin collection cards use unified cover, status and more menu', async ({ 
   await expect(card.locator('.demand-card-cover')).toHaveCSS('height', '110px')
   await expect(card.locator('.demand-card-type')).toHaveText('需求收集')
   await expect(card.locator('.demand-card-action.is-primary')).toHaveText('设计与发布')
-  await expect(card.locator('.demand-card-action.is-secondary')).toHaveCount(2)
+  await expect(card.locator('.demand-card-action.is-secondary')).toHaveCount(3)
+  await expect(card.locator('.demand-card-action.is-secondary')).toHaveText(['收集配置', '成员权限', '显示列设置'])
   await expect(card.locator('.demand-card-status.is-live')).toContainText('已开放')
   await expect(page.locator('.demand-pill.is-active')).toHaveText('全部')
   await page.getByRole('button', { name: '已作废' }).click()
@@ -1959,3 +1983,146 @@ test('message center approval notices navigate correctly', async ({ page }) => {
   await page.locator('.notice-row').filter({ hasText: '部门主管已通过审批' }).click()
   await expect(page).toHaveURL(/\/demand\/mine\?id=demand-1/)
 })
+
+test('request tabs show status views without pending tab', async ({ page }) => {
+  let listUrl = ''
+  page.on('request', req => { if (req.url().includes('/demand-api/requests?') && !req.url().includes('/summary')) listUrl = req.url() })
+  await login(page); await mockApi(page); await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  const tabs = page.locator('.demand-status-tabs')
+  await expect(tabs).toBeVisible()
+  await expect(page.locator('.form-heading + .demand-status-tabs')).toHaveCount(1)
+  await expect(tabs.locator('label.el-radio-button')).toHaveText(['未完结', '已完结', '全部'])
+  await expect(tabs.locator('label.el-radio-button.is-active')).toContainText('未完结')
+  await expect.poll(() => listUrl).toContain('scope=table')
+  await expect.poll(() => listUrl).toContain('status=open')
+  await tabs.locator('label.el-radio-button').filter({ hasText: '已完结' }).click()
+  await expect.poll(() => listUrl).toContain('status=closed')
+  await tabs.locator('label.el-radio-button').filter({ hasText: '全部' }).click()
+  await expect.poll(() => listUrl).toContain('status=all')
+  await expect(page.locator('.demand-page > .el-radio-group').filter({ hasText: '获授权总表' })).toHaveCount(0)
+})
+
+test('handler status tabs use handled scope', async ({ page }) => {
+  let listUrl = ''
+  page.on('request', req => { if (req.url().includes('/demand-api/requests?') && !req.url().includes('/summary')) listUrl = req.url() })
+  await login(page); await mockApi(page, 'handlerOnly'); await page.goto('/demand/pending')
+  await expect(page.locator('.form-overview .demand-card')).toHaveCount(1)
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  const tabs = page.locator('.demand-status-tabs')
+  await expect(tabs.locator('label.el-radio-button')).toHaveText(['未完结', '已完结', '全部'])
+  await expect(tabs.locator('label.el-radio-button.is-active')).toContainText('未完结')
+  await expect.poll(() => listUrl).toContain('scope=handled')
+  await expect.poll(() => listUrl).toContain('status=open')
+  await tabs.locator('label.el-radio-button').filter({ hasText: '已完结' }).click()
+  await expect.poll(() => listUrl).toContain('scope=handled')
+  await expect.poll(() => listUrl).toContain('status=closed')
+  await tabs.locator('label.el-radio-button').filter({ hasText: '全部' }).click()
+  await expect.poll(() => listUrl).toContain('status=all')
+  await expect(page.locator('.demand-status-tabs')).toHaveCount(1)
+})
+
+test('manager status tabs use table scope', async ({ page }) => {
+  let listUrl = ''
+  page.on('request', req => { if (req.url().includes('/demand-api/requests?') && !req.url().includes('/summary')) listUrl = req.url() })
+  await login(page); await mockApi(page, 'manager'); await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  const tabs = page.locator('.demand-status-tabs')
+  await expect(tabs.locator('label.el-radio-button')).toHaveText(['未完结', '已完结', '全部'])
+  await expect.poll(() => listUrl).toContain('scope=table')
+  await expect.poll(() => listUrl).toContain('status=open')
+  await tabs.locator('label.el-radio-button').filter({ hasText: '全部' }).click()
+  await expect.poll(() => listUrl).toContain('status=all')
+})
+
+test('status tabs use per-form column config', async ({ page }) => {
+  await login(page)
+  await mockApi(page, 'all', {
+    formColumnConfig: [
+      { key: 'title', label: '需求', type: 'SYSTEM' },
+      { key: 'department', label: '填报人部门', type: 'SYSTEM' },
+      { key: 'score', label: '评分', type: 'FIELD' }
+    ]
+  })
+  await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.locator('.demand-status-tabs label.el-radio-button.is-active')).toContainText('未完结')
+  await expect(page.getByRole('columnheader', { name: '评分' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '填报人部门' })).toBeVisible()
+})
+
+test('admin cards expose column settings entry', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await login(page); await mockApi(page); await page.goto('/demand/admin')
+  await page.screenshot({ path: 'test-results/admin-cards-1024.png', fullPage: true })
+  await expect(page.locator('.demand-card-actions .el-icon-setting')).toHaveCount(0)
+  await page.locator('.demand-card').filter({ hasText: '信息化需求征集' }).first().getByRole('button', { name: '显示列设置' }).click()
+  const panel = page.locator('.el-dialog').filter({ hasText: '可选字段' }).last()
+  await expect(panel).toBeVisible()
+  await panel.locator('.el-dialog__headerbtn').click()
+  await page.getByText('需求总表与公示审核', { exact: true }).click()
+  await page.locator('.form-overview .demand-card').filter({ hasText: '信息化需求征集' }).first().getByRole('button', { name: '显示列设置' }).click()
+  await expect(page.locator('.el-dialog').filter({ hasText: '可选字段' }).last()).toBeVisible()
+})
+
+test('column config drawer saves ordered columns', async ({ page }) => {
+  await login(page); await mockApi(page); await page.goto('/demand/admin')
+  await page.getByText('需求总表与公示审核', { exact: true }).click()
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '显示列设置' }).click()
+  const drawer = page.locator('.demand-detail-drawer').filter({ hasText: '可选字段' }).last()
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByText('评分', { exact: true })).toBeVisible()
+  const poolItem = drawer.locator('.column-config-pool .column-config-item').filter({ hasText: '评分' })
+  await poolItem.getByRole('button', { name: '加入 →' }).click()
+  await expect(drawer.locator('.column-config-selected .column-config-item').filter({ hasText: '评分' })).toHaveCount(1)
+  await drawer.getByRole('button', { name: '保存' }).click()
+  await expect.poll(() => calls.some(c => c.type === 'saveColumnConfig')).toBe(true)
+  const saved = calls.find(c => c.type === 'saveColumnConfig')
+  expect(saved.body.columns).toContain('score')
+})
+
+test('table columns follow per-form config after re-entering', async ({ page }) => {
+  await login(page); await mockApi(page); await page.goto('/demand/admin')
+  await page.getByText('需求总表与公示审核', { exact: true }).click()
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '经办人' })).toHaveCount(0)
+  await page.getByRole('button', { name: '全部收集单' }).click()
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '经办人' })).toHaveCount(0)
+})
+
+test('employee list reads column config from form info without admin request', async ({ page }) => {
+  const adminColumnCalls = []
+  page.on('request', req => { if (req.url().includes('/column-config')) adminColumnCalls.push(req.url()) })
+  await login(page)
+  await mockApi(page, 'all', {
+    formColumnConfig: [
+      { key: 'title', label: '需求', type: 'SYSTEM' },
+      { key: 'department', label: '填报人部门', type: 'SYSTEM' },
+      { key: 'score', label: '评分', type: 'FIELD' }
+    ]
+  })
+  await page.goto('/demand/mine')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '填报人部门' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '评分' })).toBeVisible()
+  expect(adminColumnCalls).toHaveLength(0)
+})
+
+test('admin table renders configured department column', async ({ page }) => {
+  await login(page)
+  await mockApi(page, 'all', {
+    adminColumnConfig: [
+      { key: 'title', label: '需求', type: 'SYSTEM' },
+      { key: 'department', label: '填报人部门', type: 'SYSTEM' }
+    ]
+  })
+  await page.goto('/demand/admin')
+  await page.getByText('需求总表与公示审核', { exact: true }).click()
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.getByRole('columnheader', { name: '填报人部门' })).toBeVisible()
+})
+

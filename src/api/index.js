@@ -7,10 +7,12 @@ import store from '@/store/index'
 import signMd5Utils from '@/utils/sign'
 
 const toLogin = () => {
+  // 需求模块统一走 Casdoor 入口，其余原表单页面仍进本地登录页。
+  const current = router.currentRoute
   router.push({
-    path: '/login',
+    path: current.path.startsWith('/demand') ? '/login/entry' : '/login',
     query: {
-      redirect: router.currentRoute.fullPath
+      redirect: current.fullPath
     }
   })
 }
@@ -94,7 +96,7 @@ api.interceptors.response.use(
             .then(() => {
               toLogin()
               // 重置状态
-              this.$store.dispatch('global/loginExpired', false).then(() => {})
+              store.dispatch('global/loginExpired', false).then(() => {})
             })
             .catch(() => {})
         })

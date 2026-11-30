@@ -30,6 +30,13 @@
       <div class="demand-card-actions">
         <div class="demand-card-actions-main">
           <span class="demand-card-link">{{ actionText }}</span>
+          <el-button
+            v-if="settingsText"
+            size="mini"
+            class="demand-card-action is-secondary"
+            @click.stop="$emit('settings', item)"
+            >{{ settingsText }}</el-button
+          >
         </div>
       </div>
     </article>
@@ -46,6 +53,7 @@ export default {
     loading: { type: Boolean, default: false },
     actionText: { type: String, default: '查看需求' },
     totalLabel: { type: String, default: '需求' },
+    settingsText: { type: String, default: '' },
     emptyText: { type: String, default: '暂无需求' }
   },
   methods: {

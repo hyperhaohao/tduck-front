@@ -1,19 +1,19 @@
 # 瑞玛问卷系统前端
 
-本分支是“瑞玛问卷系统 / RUIMA Survey”的前端实现，已独立部署到240:18000测试。**其他Agent接手请先读取下方入口，不将历史上游介绍当作当前项目部署说明。** 状态基线日期：2026-11-14，接手时重新核验。
+本分支是“瑞玛问卷系统 / RUIMA Survey”的前端实现，当前部署于 237（http://192.168.1.237:18000）。**其他Agent接手请先读取下方入口，不将历史上游介绍当作当前项目部署说明。** 状态基线日期：2026-11-26，接手时重新核验。
 
 ## Agent接手说明
 
 - 通用入口：[AGENTS.md](AGENTS.md)；Claude入口：[CLAUDE.md](CLAUDE.md)。
 - 当前开发分支：`haoX/tduck-demand-loop`，origin为hyperhaohao用户Fork；[另一仓库开发分支](https://github.com/hyperhaohao/tduck-survey-form/tree/haoX/tduck-demand-loop)。
-- 构建、测试、业务规则、品牌、Git协作及240部署边界均见AGENTS.md；本仓库可独立克隆使用。
+- 构建、测试、业务规则、品牌、Git协作及 237 部署边界均见AGENTS.md；本仓库可独立克隆使用。
 - 前后端分别提交、推送并验证远端；真实凭据、本地认证状态和构建产物不进入Git。
-- 下方保留原上游介绍及来源；许可证保持，产品界面和当前运行配置以瑞玛项目说明为准。
+- 下方保留原上游介绍及来源；许可证保持，上游部署方式不适用于本系统，产品界面和当前运行配置以瑞玛项目说明为准。
 
 ## 阅读目录
 
 - [Agent接手说明](#agent接手说明)
-- [一、关于TDuck](#一、关于tduck)
+- [一、关于TDuck](#一关于tduck)
 
 ![输入图片说明](https://doc-oss.tduckcloud.com/doc/logo-banner.png)
 <p align="center">
@@ -40,6 +40,8 @@
 
 简体中文 |  [English](./README_en.md)
 
+
+> 以下为上游 TDuck 原文附录，保留其排版、图片与部署说明，不代表本系统的当前部署方式。
 
 ## 一、关于TDuck
 
@@ -102,7 +104,7 @@ TDuck填鸭表单 是国内首批基于Vue开源的问卷/表单收集工具。
 
 > 本分支已内置 AI 建表与设计器协作，不依赖商业版；配置与使用见后端 [AI 建表与协作说明](https://github.com/hyperhaohao/tduck-survey-form/blob/haoX/tduck-demand-loop/doc/AI建表与协作说明.md)。
 
-表单系统有3个版本（社区、Pro、TDuckX），此处绕不清的友友可以看看 [填鸭表单功能对比](http://https://docs.qq.com/sheet/DSUhoR2pOc2RuZ0Va?tab=BB08J2)
+表单系统有3个版本（社区、Pro、TDuckX），此处绕不清的友友可以看看 [填鸭表单功能对比](https://docs.qq.com/sheet/DSUhoR2pOc2RuZ0Va?tab=BB08J2)
 
 所有版本的填鸭表单数据都可以通过WebHook集成至大屏端，实现数据同步：[表单与TReport数据同步教程](https://www.bilibili.com/video/BV1MH4y1K7Xa/)；
 

@@ -6,10 +6,6 @@
         <p class="demand-subtitle">{{ subtitle }}</p>
       </div>
     </div>
-    <el-radio-group v-if="pending" v-model="scope" size="small" @change="scopeChanged"
-      ><el-radio-button label="pending">待我处理</el-radio-button
-      ><el-radio-button label="table">获授权总表</el-radio-button></el-radio-group
-    >
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="!selectedFormKey">
       <div class="demand-toolbar">
@@ -32,6 +28,9 @@
         >全部收集单</el-button
       >
       <h2 class="form-heading">{{ selectedFormName }}</h2>
+      <el-radio-group v-if="viewTabs.length > 1" v-model="viewTab" size="small" class="demand-status-tabs" @change="viewChanged"
+        ><el-radio-button v-for="tab in viewTabs" :key="tab.key" :label="tab.key">{{ tab.label }}</el-radio-button></el-radio-group
+      >
       <div class="demand-toolbar">
         <el-input
           v-model="query.keyword"
@@ -95,10 +94,33 @@
             <small class="demand-muted request-meta" :title="meta(s.row)">{{ meta(s.row) }}</small></template
           ></el-table-column
         >
-        <el-table-column v-if="pending || approval" prop="submitterName" label="填报者" width="72" class-name="nowrap-cell" /><el-table-column
-          v-if="approval"
-          label="当前级"
-          width="150"
+        <el-table-column
+          v-for="col in columns"
+          v-if="col.key !== 'title'"
+          :key="col.key"
+          :prop="columnProp(col.key)"
+          :label="col.label"
+          :width="columnWidth(col.key)"
+          :min-width="col.type === 'FIELD' ? 120 : null"
+          :class-name="['decision', 'progress', 'submitterName', 'handlerName'].includes(col.key) ? 'nowrap-cell' : null"
+          show-overflow-tooltip
+          ><template slot-scope="s"
+            ><template v-if="col.type === 'FIELD'">{{ fieldValue(s.row, col.key) }}</template
+            ><template v-else-if="col.key === 'decision'"
+              ><el-tag v-if="s.row.collectOnly" type="info" size="small">只收集</el-tag
+              ><el-tag v-else :type="tag(s.row.decision)" size="small">{{
+                decisions[s.row.decision]
+              }}</el-tag></template
+            ><template v-else-if="col.key === 'progress'">{{
+              s.row.collectOnly ? '—' : progresses[s.row.progress]
+            }}</template
+            ><template v-else-if="col.key === 'createTime'">{{ date(s.row.createTime) }}</template
+            ><template v-else-if="col.key === 'replyTime'">{{ date(s.row.replyTime) }}</template
+            ><template v-else-if="col.key === 'department'">{{ s.row.departmentText }}</template
+            ><template v-else>{{ s.row[col.key] }}</template></template
+          ></el-table-column
+        >
+        <el-table-column v-if="approval" label="当前级" width="150"
           ><template slot-scope="s"
             ><div class="request-title">{{ s.row.approvalDeptName || '部门主管' }}</div>
             <small class="demand-muted"
@@ -107,29 +129,13 @@
               ></small
             ></template
           ></el-table-column
-        ><el-table-column
-          v-if="!approval"
-          prop="handlerName"
-          label="经办人"
-          width="82"
-          class-name="nowrap-cell"
-        />
-        <el-table-column v-if="!approval" label="采纳结果" width="76"
-          ><template slot-scope="s"
-            ><el-tag v-if="s.row.collectOnly" type="info" size="small">只收集</el-tag
-            ><el-tag v-else :type="tag(s.row.decision)" size="small">{{ decisions[s.row.decision] }}</el-tag></template
-          ></el-table-column
-        ><el-table-column v-if="!approval" label="实施进度" width="72"
-          ><template slot-scope="s">{{ s.row.collectOnly ? '—' : progresses[s.row.progress] }}</template></el-table-column
-        ><el-table-column label="提报时间" width="116"
-          ><template slot-scope="s">{{ date(s.row.createTime) }}</template></el-table-column
-        ><el-table-column v-if="!approval" label="回复时间" width="116"
-          ><template slot-scope="s">{{ date(s.row.replyTime) }}</template></el-table-column
-        ><el-table-column v-if="wide" label="操作" width="64"
+        >
+        <el-table-column v-if="wide" label="操作" width="64"
           ><template slot-scope="s"
             ><el-button type="text" @click.stop="open(s.row)">查看</el-button></template
           ></el-table-column
-        ><el-table-column v-if="roomy" />
+        >
+        <el-table-column v-if="roomy" />
       </el-table>
       <div class="demand-list-mobile">
         <article
@@ -258,7 +264,8 @@ import {
   outcome,
   handlers as listHandlers,
   autoPublish,
-  skipPublication
+  skipPublication,
+  formInfo
 } from '@/api/demand'
 import {
   decisions,
@@ -270,6 +277,16 @@ import {
 import DemandDetail from './components/DemandDetail'
 import FormOverview from './components/FormOverview'
 import exportMixin from './exportMixin'
+const DEFAULT_COLUMNS = [
+  { key: 'title', label: '需求', type: 'SYSTEM', sort: 0 },
+  { key: 'submitterName', label: '填报者', type: 'SYSTEM', sort: 1 },
+  { key: 'handlerName', label: '经办人', type: 'SYSTEM', sort: 2 },
+  { key: 'decision', label: '采纳结果', type: 'SYSTEM', sort: 3 },
+  { key: 'progress', label: '实施进度', type: 'SYSTEM', sort: 4 },
+  { key: 'createTime', label: '提报时间', type: 'SYSTEM', sort: 5 },
+  { key: 'replyTime', label: '回复时间', type: 'SYSTEM', sort: 6 }
+]
+const defaultColumns = () => DEFAULT_COLUMNS.map((item) => ({ ...item }))
 export default {
   name: 'DemandRequests',
   components: { DemandDetail, FormOverview },
@@ -289,6 +306,7 @@ export default {
         : this.$route.path.endsWith('/approvals')
           ? 'approval'
           : 'mine',
+      viewTab: this.$route.path.endsWith('/pending') ? 'open' : 'all',
       formSummaries: [],
       formKeyword: '',
       formsLoading: false,
@@ -297,6 +315,8 @@ export default {
       selectedFormManage: false,
       selectedFormCollectOnly: false,
       submitRange: [],
+      columns: [],
+      columnCache: {},
       query: { keyword: '', decision: '', progress: '', formKey: '', handlerId: '', page: 1, size: 20 },
       mobile: window.innerWidth < 768,
       wide: window.innerWidth >= 1200,
@@ -319,16 +339,39 @@ export default {
     approval() {
       return this.$route.path.endsWith('/approvals')
     },
+    viewTabs() {
+      if (this.approval) return []
+      if (this.pending)
+        return [
+          { key: 'open', label: '未完结' },
+          { key: 'closed', label: '已完结' },
+          { key: 'all', label: '全部' }
+        ]
+      return [
+        { key: 'all', label: '全部' },
+        { key: 'open', label: '未完结' },
+        { key: 'closed', label: '已完结' }
+      ]
+    },
+    listScope() {
+      if (this.pending) return this.selectedFormManage ? 'table' : 'handled'
+      return this.scope
+    },
+    statusParam() {
+      return this.viewTab
+    },
     subtitle() {
       if (this.selectedFormKey) return '该收集单下的需求明细，可继续搜索或筛选。'
       if (this.approval) return '同一级任一主管通过即可；逐级审批全部通过后进入单据处理。'
       return this.pending
-        ? '按收集单分类查看分派给本人的待办需求。'
+        ? '按收集单查看未完结、已完结或全部需求；经办人仅查看本人经办的需求。'
         : '按收集单分类查看本人需求的正式回复、采纳结果与实施进度。'
     },
     emptyText() {
       if (this.approval) return '暂无待审批需求'
-      return this.scope === 'pending' ? '暂无待办需求' : '暂无需求'
+      if (this.pending && this.viewTab === 'open') return '暂无未完结需求'
+      if (this.pending && this.viewTab === 'closed') return '暂无已完结需求'
+      return '暂无需求'
     },
     filteredForms() {
       const keyword = this.formKeyword.trim()
@@ -341,7 +384,7 @@ export default {
     batchEnabled() {
       return (
         this.pending &&
-        this.scope === 'pending' &&
+        this.viewTab === 'open' &&
         !!this.selectedFormKey &&
         !this.selectedFormCollectOnly &&
         (demandState.global || demandState.manage || demandState.handler)
@@ -375,7 +418,17 @@ export default {
       this.formsLoading = true
       this.error = ''
       try {
-        this.formSummaries = (await requestSummary({ scope: this.scope })).data || []
+        if (this.pending) {
+          const handledRows = (await requestSummary({ scope: 'handled' })).data || []
+          const tableRows = (await requestSummary({ scope: 'table' })).data || []
+          const seen = new Set(tableRows.map((form) => form.formKey))
+          this.formSummaries = [
+            ...tableRows,
+            ...handledRows.filter((form) => !seen.has(form.formKey))
+          ].sort((a, b) => String(b.lastUpdate || '').localeCompare(String(a.lastUpdate || '')))
+        } else {
+          this.formSummaries = (await requestSummary({ scope: this.scope })).data || []
+        }
       } catch (e) {
         this.error = e.msg || '收集单加载失败，请重试。'
       } finally {
@@ -390,7 +443,8 @@ export default {
           ...this.query,
           submitStart: this.submitRange[0] || '',
           submitEnd: this.submitRange[1] || '',
-          scope: this.scope
+          scope: this.listScope,
+          status: this.statusParam
         })
         this.rows = r.data.rows
         this.total = r.data.total
@@ -398,6 +452,7 @@ export default {
         this.$nextTick(() => {
           if (this.$refs.table) this.$refs.table.clearSelection()
         })
+        this.fetchColumns()
       } catch (e) {
         this.error = e.msg || '需求加载失败，请重试。'
       } finally {
@@ -409,8 +464,8 @@ export default {
       this.selectedFormName = this.plain(item.formName)
       this.selectedFormManage = !!item.canManage || demandState.global
       this.selectedFormCollectOnly = !!item.collectOnly
+      this.resetQuery()
       this.query.formKey = item.formKey
-      this.query.page = 1
       this.load()
     },
     backToForms() {
@@ -418,20 +473,65 @@ export default {
       this.selectedFormName = ''
       this.selectedFormManage = false
       this.selectedFormCollectOnly = false
-      this.query.formKey = ''
-      this.query.page = 1
+      this.columns = []
+      this.resetQuery()
       this.resetBatch()
       this.loadForms()
     },
-    scopeChanged() {
-      this.selectedFormKey = ''
-      this.selectedFormName = ''
-      this.selectedFormManage = false
-      this.selectedFormCollectOnly = false
+    resetQuery() {
+      this.query.keyword = ''
+      this.query.decision = ''
+      this.query.progress = ''
+      this.query.handlerId = ''
       this.query.formKey = ''
       this.query.page = 1
+      this.submitRange = []
+      this.viewTab = this.pending ? 'open' : 'all'
       this.resetBatch()
-      this.loadForms()
+    },
+    viewChanged() {
+      this.query.page = 1
+      if (this.selectedFormKey) this.load()
+    },
+    async fetchColumns() {
+      if (!this.selectedFormKey) return
+      if (this.approval) {
+        const keep = ['title', 'submitterName', 'createTime', 'replyTime']
+        this.columns = defaultColumns().filter((col) => keep.includes(col.key))
+        return
+      }
+      if (this.columnCache[this.selectedFormKey]) {
+        this.columns = this.columnCache[this.selectedFormKey]
+        return
+      }
+      try {
+        // 填报者/经办人无列配置管理权限，改读对本人可见的表单元数据（info 含 columnConfig）。
+        const res = await formInfo(this.selectedFormKey, { silent: true })
+        const configured = (res && res.data && res.data.columnConfig) || []
+        const columns = configured.length ? configured : defaultColumns()
+        this.columnCache[this.selectedFormKey] = columns
+        this.columns = columns
+      } catch (e) {
+        this.columns = defaultColumns()
+      }
+    },
+    columnProp(key) {
+      return ['department', 'createTime', 'replyTime'].includes(key) ? null : key
+    },
+    columnWidth(key) {
+      if (key === 'submitterName') return this.pending || this.approval ? 72 : 82
+      if (key === 'handlerName') return 82
+      if (key === 'decision') return 76
+      if (key === 'progress') return 72
+      if (key === 'createTime') return 116
+      if (key === 'replyTime') return 116
+      if (key === 'requestNo') return 170
+      if (key === 'department') return 150
+      return null
+    },
+    fieldValue(row, key) {
+      const values = row.fieldValues || {}
+      return values[key] || ''
     },
     afterUpdate() {
       if (this.selectedFormKey) this.load()
@@ -443,6 +543,7 @@ export default {
     },
     reset() {
       this.submitRange = []
+      this.viewTab = this.pending ? 'open' : 'all'
       Object.assign(this.query, { keyword: '', decision: '', progress: '', handlerId: '', page: 1 })
       this.load()
     },
@@ -492,11 +593,16 @@ export default {
       return (row.approvalApprovers || []).join('、')
     },
     exportExcel() {
-      const prefix = this.scope === 'table' ? '需求总表' : this.pending ? '待我处理' : '我的需求'
+      const prefix = this.pending
+        ? this.selectedFormManage
+          ? '需求总表'
+          : '我经办的'
+        : '我的需求'
       return this.saveExport(
         () =>
           exportRequests({
-            scope: this.scope,
+            scope: this.listScope,
+            status: this.statusParam,
             keyword: this.query.keyword,
             decision: this.query.decision,
             progress: this.query.progress,
@@ -659,6 +765,9 @@ export default {
 }
 </script>
 <style scoped>
+.demand-status-tabs {
+  margin: 4px 0 12px;
+}
 .request-title {
   font-weight: 500;
   margin-bottom: 6px;

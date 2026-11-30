@@ -414,3 +414,53 @@ test('设计器 AI 协作：方案确认后生成并应用', async ({ page }) =>
     )
   ).toBeTruthy()
 })
+
+test('设计器显示发布状态并在返回时提示保存并发布', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const calls = []
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.hostname !== '127.0.0.1') return route.abort()
+    if (!['xhr', 'fetch'].includes(route.request().resourceType())) return route.continue()
+    const path = url.pathname.replace(/^\/tduck-api/, '')
+    const json = (data) =>
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data, msg: null }) })
+    if (path === '/ai/status') return json(statusUnconfigured)
+    if (path === '/demand-api/capabilities') {
+      return json({ enabled: true, admin: true, global: true, handler: true, manage: true, mineUnread: 0, pending: 0, publicationUnread: 0 })
+    }
+    if (path === '/user/form/page') return json({ records: [], total: 0, size: 10 })
+    if (path === '/user/form/folderTree') return json([])
+    if (path === '/user/form/A') {
+      return json({ formKey: 'A', name: '测试表单', description: '原说明', type: 1, status: 3, updateTime: '2026-11-28 10:00:00' })
+    }
+    if (path === '/user/form/item/list') return json([])
+    if (path === '/user/form/logic') return json(null)
+    if (path === '/user/form/publish') {
+      calls.push({ path, body: route.request().postDataJSON() })
+      return json(null)
+    }
+    if (path === '/user/form/update' || path.startsWith('/user/form/item/')) {
+      calls.push({ path, body: route.request().postDataJSON() })
+      return json(null)
+    }
+    if (path.startsWith('/public/')) return json({})
+    if (path.startsWith('/demand-api/') || path.startsWith('/user/')) return json(null)
+    return route.continue()
+  })
+  await page.goto('/demand/admin')
+  await page.goto('/project/form/editor?key=A')
+  await expect(page.getByText('已停止发布', { exact: true })).toBeVisible()
+  const publishBtn = page.locator('.header-right').getByRole('button', { name: '发布' })
+  await expect(publishBtn).toBeVisible()
+  await publishBtn.click()
+  await expect.poll(() => calls.some((c) => c.path === '/user/form/publish')).toBe(true)
+  await expect(page.getByText('已保存并发布', { exact: true })).toBeVisible()
+  await page.locator('.back-btn').click()
+  const box = page.locator('.el-message-box')
+  await expect(box).toBeVisible()
+  await expect(box.getByText('检测到本次修改，返回前是否保存并发布？')).toBeVisible()
+  await box.getByRole('button', { name: '取消' }).click()
+  await expect(box).toBeHidden()
+})

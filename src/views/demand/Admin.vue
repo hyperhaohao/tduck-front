@@ -90,13 +90,19 @@
                 </div>
               </div>
               <div class="demand-card-actions">
-                <div class="demand-card-actions-main">
+                <div class="demand-card-actions-main admin-card-actions">
                   <el-button v-if="canCreate" size="mini" class="demand-card-action is-primary" @click="editOriginal(form)"
                     >设计与发布</el-button
                   ><el-button v-if="form.canManage" size="mini" class="demand-card-action is-secondary" @click="openConfig(form)"
                     >收集配置</el-button
                   ><el-button v-if="form.canManage" size="mini" class="demand-card-action is-secondary" @click="openMembers(form)"
                     >成员权限</el-button
+                  ><el-button
+                    v-if="form.canManage"
+                    size="mini"
+                    class="demand-card-action is-secondary"
+                    @click="openColumnConfig(form.formKey)"
+                    >显示列设置</el-button
                   >
                 </div>
                 <el-dropdown
@@ -143,8 +149,10 @@
               :loading="tableFormsLoading"
               action-text="查看需求"
               total-label="需求"
+              settings-text="显示列设置"
               empty-text="暂无需求"
               @select="selectTableForm"
+              @settings="openColumnConfig($event.formKey)"
             />
           </template>
           <template v-else>
@@ -152,6 +160,11 @@
               >全部收集单</el-button
             >
             <h2 class="form-heading">{{ selectedTableFormName }}</h2>
+            <el-radio-group v-model="tableStatus" size="small" class="demand-status-tabs" @change="statusTableChanged"
+              ><el-radio-button label="all">全部</el-radio-button
+              ><el-radio-button label="open">未完结</el-radio-button
+              ><el-radio-button label="closed">已完结</el-radio-button></el-radio-group
+            >
             <div class="demand-toolbar">
               <el-input
                 v-model="tableKeyword"
@@ -159,6 +172,7 @@
                 clearable
                 @keyup.enter.native="searchTable"
               /><el-button type="primary" @click="searchTable">查询</el-button
+              ><el-button icon="el-icon-setting" @click="openColumnConfig(selectedTableFormKey)">显示列设置</el-button
               ><el-button icon="el-icon-download" :loading="exporting" @click="exportTable"
                 >导出本收集单</el-button
               >
@@ -187,21 +201,31 @@
                   <small class="demand-muted request-meta" :title="tableMeta(s.row)">{{
                     tableMeta(s.row)
                   }}</small></template
-                ></el-table-column
+                  ></el-table-column
               ><el-table-column
-                prop="submitterName"
-                label="填报者"
-                width="86"
-                class-name="nowrap-cell" /><el-table-column
-                prop="handlerName"
-                label="经办人"
-                width="86"
-                class-name="nowrap-cell" /><el-table-column label="处理状态" width="110"
+                v-for="col in tableColumns"
+                v-if="col.key !== 'title'"
+                :key="col.key"
+                :prop="tableColumnProp(col.key)"
+                :label="col.label"
+                :width="tableColumnWidth(col.key)"
+                :min-width="col.type === 'FIELD' ? 120 : null"
+                :class-name="['decision', 'progress', 'submitterName', 'handlerName'].includes(col.key) ? 'nowrap-cell' : null"
+                show-overflow-tooltip
                 ><template slot-scope="s"
-                  >{{ s.row.collectOnly ? '只收集' : decisions[s.row.decision] + ' / ' + progresses[s.row.progress] }}</template
+                  ><template v-if="col.type === 'FIELD'">{{ tableFieldValue(s.row, col.key) }}</template
+                  ><template v-else-if="col.key === 'decision'">{{
+                    s.row.collectOnly ? '只收集' : decisions[s.row.decision]
+                  }}</template
+                  ><template v-else-if="col.key === 'progress'">{{
+                    s.row.collectOnly ? '—' : progresses[s.row.progress]
+                  }}</template
+                  ><template v-else-if="col.key === 'createTime'">{{ date(s.row.createTime) }}</template
+                  ><template v-else-if="col.key === 'replyTime'">{{ date(s.row.replyTime) }}</template
+                  ><template v-else-if="col.key === 'department'">{{ s.row.departmentText }}</template
+                  ><template v-else>{{ s.row[col.key] }}</template></template
                 ></el-table-column
-              ><el-table-column label="提报时间" width="122"
-                ><template slot-scope="s">{{ date(s.row.createTime) }}</template></el-table-column
+              
               ><el-table-column label="操作" width="140"
                 ><template slot-scope="s"
                   ><el-button type="text" @click.stop="openDetail(s.row)">{{ s.row.collectOnly ? '查看' : '分派 / 公示' }}</el-button
@@ -422,7 +446,8 @@
           ><el-form-item label="向首页开放"
             ><el-switch v-model="config.published" />
             <p class="demand-muted">须同时在原表单设计器的“发布”页发布，才会进入员工可见列表。</p></el-form-item
-          ><el-button type="primary" :loading="saving" @click="saveConfig">保存配置</el-button></el-form
+          ><el-button type="primary" :loading="saving" @click="saveConfig">保存配置</el-button
+          ><el-button icon="el-icon-setting" @click="openColumnConfig(selected.formKey)">显示列设置</el-button></el-form
         ></el-drawer
       >
       <el-drawer
@@ -631,6 +656,45 @@
           </div></template
         ></el-drawer
       >
+      <el-dialog
+        title="显示列配置"
+        :visible.sync="columnConfigVisible"
+        :width="dialogWidth"
+        append-to-body
+        custom-class="demand-detail-drawer"
+        ><template v-if="columnFormKey">
+          <h3>{{ selectedTableFormKey === columnFormKey ? plain(selectedTableFormName) : '当前收集单' }}</h3>
+          <p class="demand-muted">
+            点击左侧字段加入右侧已选列；拖动已选列调整顺序；「需求」固定为首列。表单字段列读取该收集单填报内容，两端列表保持一致。
+          </p>
+          <div class="column-config-panel">
+            <div class="column-config-pool">
+              <h4>可选字段</h4>
+              <div v-for="item in availableColumns" :key="item.key" class="column-config-item">
+                <span class="column-config-label" :title="item.label">{{ item.label }}</span>
+                <el-tag size="mini" type="info">{{ item.type === 'SYSTEM' ? '系统' : '表单' }}</el-tag>
+                <el-button type="text" size="mini" @click="addColumn(item)">加入 →</el-button>
+              </div>
+              <el-empty v-if="!availableColumns.length" description="字段已全部加入" :image-size="40" />
+            </div>
+            <div class="column-config-selected">
+              <h4>已选列</h4>
+              <draggable v-model="selectedColumns" @end="dragColumns = true">
+                <div v-for="item in selectedColumns" :key="item.key" class="column-config-item is-selected">
+                  <i class="el-icon-rank" />
+                  <span class="column-config-label" :title="item.label">{{ item.label }}</span>
+                  <el-button type="text" size="mini" @click="removeColumn(item)">← 移除</el-button>
+                </div>
+              </draggable>
+              <el-empty v-if="!selectedColumns.length" description="请从左侧加入字段" :image-size="40" />
+            </div>
+          </div>
+          <span slot="footer">
+            <el-button @click="resetColumns">恢复默认</el-button>
+            <el-button type="primary" :loading="columnSaving" @click="saveColumns">保存</el-button>
+          </span>
+        </template>
+      </el-dialog>
       <el-drawer
         :title="permissionApi ? '平台权限授权' : '后台管理员授权'"
         :visible.sync="rolesVisible"
@@ -719,12 +783,32 @@ import DemandDetail from './components/DemandDetail'
 import DemandCardCover from './components/DemandCardCover'
 import FormOverview from './components/FormOverview'
 import exportMixin from './exportMixin'
+import draggable from 'vuedraggable'
+const DEFAULT_TABLE_COLUMNS = [
+  { key: 'title', label: '需求', type: 'SYSTEM', sort: 0 },
+  { key: 'submitterName', label: '填报者', type: 'SYSTEM', sort: 1 },
+  { key: 'handlerName', label: '经办人', type: 'SYSTEM', sort: 2 },
+  { key: 'decision', label: '采纳结果', type: 'SYSTEM', sort: 3 },
+  { key: 'progress', label: '实施进度', type: 'SYSTEM', sort: 4 },
+  { key: 'createTime', label: '提报时间', type: 'SYSTEM', sort: 5 },
+  { key: 'replyTime', label: '回复时间', type: 'SYSTEM', sort: 6 }
+]
+const SYSTEM_COLUMN_OPTIONS = [
+  { key: 'submitterName', label: '填报者', type: 'SYSTEM' },
+  { key: 'department', label: '填报人部门', type: 'SYSTEM' },
+  { key: 'handlerName', label: '经办人', type: 'SYSTEM' },
+  { key: 'decision', label: '采纳结果', type: 'SYSTEM' },
+  { key: 'progress', label: '实施进度', type: 'SYSTEM' },
+  { key: 'createTime', label: '提报时间', type: 'SYSTEM' },
+  { key: 'replyTime', label: '回复时间', type: 'SYSTEM' },
+  { key: 'requestNo', label: '需求编号', type: 'SYSTEM' }
+]
 export default {
   name: 'DemandAdmin',
   props: {
     mode: { type: String, default: 'admin' }
   },
-  components: { DemandDetail, DemandCardCover, FormOverview },
+  components: { DemandDetail, DemandCardCover, FormOverview, draggable },
   mixins: [exportMixin],
   data() {
     return {
@@ -794,6 +878,14 @@ export default {
       page: 1,
       total: 0,
       tableKeyword: '',
+      tableStatus: 'all',
+      tableColumns: DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item })),
+      columnOptions: SYSTEM_COLUMN_OPTIONS.map((item) => ({ ...item })),
+      columnFormKey: '',
+      selectedColumns: [],
+      columnConfigVisible: false,
+      columnSaving: false,
+      dragColumns: false,
       tableFormSummaries: [],
       tableFormKeyword: '',
       tableFormsLoading: false,
@@ -971,6 +1063,10 @@ export default {
       const keyword = this.tableFormKeyword.trim()
       if (!keyword) return this.tableFormSummaries
       return this.tableFormSummaries.filter((form) => this.plain(form.formName).includes(keyword))
+    },
+    availableColumns() {
+      const selected = new Set(this.selectedColumns.map((item) => item.key))
+      return this.columnOptions.filter((item) => !selected.has(item.key))
     }
   },
   watch: {
@@ -1774,27 +1870,118 @@ export default {
       this.selectedTableFormKey = item.formKey
       this.selectedTableFormName = this.plain(item.formName)
       this.tableKeyword = ''
+      this.tableStatus = 'all'
       this.page = 1
       this.loadTable()
+      this.loadTableColumns()
     },
     backToTableForms() {
       this.selectedTableFormKey = ''
       this.selectedTableFormName = ''
       this.tableKeyword = ''
+      this.tableStatus = 'all'
       this.page = 1
       this.rows = []
       this.total = 0
+      this.tableColumns = DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item }))
       this.loadTableForms()
     },
     searchTable() {
       this.page = 1
       this.loadTable()
     },
+    statusTableChanged() {
+      this.page = 1
+      this.loadTable()
+    },
+    async loadTableColumns(formKey) {
+      const key = formKey || this.selectedTableFormKey
+      if (!key) return []
+      try {
+        const res = await api.columnConfig(key)
+        const data = (res && res.data) || {}
+        const columns = data.columnConfig || []
+        const options = data.fieldOptions || []
+        this.columnOptions = SYSTEM_COLUMN_OPTIONS.map((item) => ({ ...item })).concat(
+          options.map((item) => ({ key: item.value, label: item.label, type: 'FIELD' }))
+        )
+        if (key === this.selectedTableFormKey) {
+          this.tableColumns = columns.length
+            ? columns
+            : DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item }))
+        }
+        return columns
+      } catch (e) {
+        if (key === this.selectedTableFormKey) {
+          this.tableColumns = DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item }))
+        }
+        return []
+      }
+    },
+    tableColumnProp(key) {
+      return ['department', 'createTime', 'replyTime'].includes(key) ? null : key
+    },
+    tableColumnWidth(key) {
+      if (key === 'submitterName' || key === 'handlerName') return 86
+      if (key === 'decision' || key === 'progress') return 80
+      if (key === 'createTime' || key === 'replyTime') return 116
+      if (key === 'requestNo') return 160
+      if (key === 'department') return 140
+      return null
+    },
+    tableFieldValue(row, key) {
+      const values = row.fieldValues || {}
+      return values[key] || ''
+    },
+    isColumnSelected(key) {
+      return this.selectedColumns.some((item) => item.key === key)
+    },
+    addColumn(item) {
+      if (!this.isColumnSelected(item.key)) this.selectedColumns.push({ ...item })
+    },
+    removeColumn(item) {
+      this.selectedColumns = this.selectedColumns.filter((col) => col.key !== item.key)
+    },
+    resetColumns() {
+      this.selectedColumns = DEFAULT_TABLE_COLUMNS.filter((col) => col.key !== 'title').map((item) => ({
+        ...item
+      }))
+    },
+    async openColumnConfig(formKey) {
+      this.columnFormKey = formKey || this.selectedTableFormKey
+      if (!this.columnFormKey) return
+      this.columnConfigVisible = true
+      this.configVisible = false
+      this.membersVisible = false
+      this.selectedColumns = []
+      const columns = (await this.loadTableColumns(this.columnFormKey)) || []
+      const current = columns.filter((col) => col.key !== 'title')
+      this.selectedColumns = current.length
+        ? current.map((item) => ({ ...item }))
+        : DEFAULT_TABLE_COLUMNS.filter((col) => col.key !== 'title').map((item) => ({ ...item }))
+    },
+    async saveColumns() {
+      const columns = this.selectedColumns.map((item) => item.key)
+      if (!columns.length) return this.$message.warning('请至少选择一列')
+      this.columnSaving = true
+      try {
+        await api.saveColumnConfig(this.columnFormKey, columns)
+        this.columnConfigVisible = false
+        this.$message.success('显示列配置已保存')
+        await this.loadTableColumns(this.columnFormKey)
+        if (this.columnFormKey === this.selectedTableFormKey) await this.loadTable()
+      } catch (e) {
+        /* 全局拦截器已提示错误 */
+      } finally {
+        this.columnSaving = false
+      }
+    },
     async loadTable() {
       if (!this.selectedTableFormKey) return
       try {
         const r = await api.listRequests({
           scope: 'managed',
+          status: this.tableStatus,
           keyword: this.tableKeyword,
           formKey: this.selectedTableFormKey,
           page: this.page,
@@ -1811,6 +1998,7 @@ export default {
         () =>
           api.exportRequests({
             scope: 'managed',
+            status: this.tableStatus,
             keyword: this.tableKeyword,
             formKey: this.selectedTableFormKey
           }),
@@ -1838,6 +2026,59 @@ export default {
 }
 </script>
 <style scoped>
+.admin-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1 1 auto;
+}
+.admin-card-actions .el-button {
+  width: 100%;
+  margin: 0;
+}
+.demand-card-actions > .demand-card-more {
+  align-self: flex-start;
+}
+.demand-status-tabs {
+  margin: 4px 0 12px;
+}
+.column-config-panel {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+}
+.column-config-panel h4 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.column-config-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  background: #fff;
+}
+.column-config-item.is-selected {
+  cursor: move;
+}
+.column-config-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .column-config-panel {
+    grid-template-columns: 1fr;
+  }
+}
+
 .admin-actions {
   display: flex;
   gap: 8px;

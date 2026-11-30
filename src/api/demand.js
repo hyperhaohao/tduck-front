@@ -2,7 +2,7 @@ import request from './index'
 
 export const capabilities = () => request.get('/demand-api/capabilities')
 export const listForms = () => request.get('/demand-api/forms')
-export const formInfo = (key) => request.get(`/demand-api/forms/${encodeURIComponent(key)}`)
+export const formInfo = (key, config) => request.get(`/demand-api/forms/${encodeURIComponent(key)}`, config)
 export const listRequests = (params) => request.get('/demand-api/requests', { params })
 export const requestSummary = (params) => request.get('/demand-api/requests/summary', { params })
 export const requestDetail = (id) => request.get(`/demand-api/requests/${id}`)
@@ -102,6 +102,10 @@ export const saveRequiredMembers = (key, data) =>
   request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/required-members`, data)
 export const nextRound = (key, data) =>
   request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/round/next`, data)
+export const columnConfig = (key) =>
+  request.get(`/demand-api/admin/forms/${encodeURIComponent(key)}/column-config`)
+export const saveColumnConfig = (key, columns) =>
+  request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/column-config`, { columns })
 export const decideApproval = (id, data) =>
   request.post(`/demand-api/requests/${id}/approval`, data)
 
