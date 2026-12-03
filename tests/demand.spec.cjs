@@ -1,6 +1,39 @@
 const { test, expect } = require('@playwright/test')
 const path = require('path')
 const notices = { enabled: true, admin: true, global: true, handler: true, manage: true, mineUnread: 2, pending: 5, publicationUnread: 3, noticeUnread: 2 }
+
+for (const width of [1280, 320]) {
+  test(`ICP footer is compact on entry and home and absent on content routes at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await login(page)
+    await mockApi(page)
+    for (const route of ['/login/entry', '/demand/home']) {
+      await page.goto(route)
+      const footer = page.getByRole('contentinfo', { name: 'ICP备案信息' })
+      await expect(footer).toBeVisible()
+      await expect(footer.getByRole('link', { name: '鲁ICP备2026076462号-1', exact: true })).toHaveAttribute('href', 'https://beian.miit.gov.cn/')
+      await expect(footer.getByRole('link', { name: '工业和信息化部备案管理系统' })).toHaveAttribute('href', 'https://beian.miit.gov.cn/')
+      const bounds = await footer.boundingBox()
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(801)
+      expect(bounds.height).toBeLessThanOrEqual(32)
+      expect(await footer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await page.goto('/demand/home')
+    if (width < 768) await page.getByRole('button', { name: '打开导航菜单' }).click()
+    await page.getByRole('menuitem', { name: '消息中心' }).click()
+    await expect(page).toHaveURL(/\/demand\/messages/)
+    await expect(page.getByRole('contentinfo', { name: 'ICP备案信息' })).toHaveCount(0)
+    await expect(page.locator('#app')).not.toHaveClass(/has-icp-footer/)
+    await page.goBack()
+    await expect(page.getByRole('contentinfo', { name: 'ICP备案信息' })).toBeVisible()
+    for (const route of ['/demand/forms', '/s/A', '/404']) {
+      await page.goto(route)
+      await expect(page.getByRole('contentinfo', { name: 'ICP备案信息' })).toHaveCount(0)
+    }
+  })
+}
 function capabilityResponse(role, opts = {}) {
   const base = {
     ...notices,

@@ -1,6 +1,7 @@
 <template>
-  <div id="app">
-    <RouterView v-if="isRouterAlive" />
+  <div id="app" :class="{ 'has-icp-footer': showIcpFooter }">
+    <div class="icp-page-content"><RouterView v-if="isRouterAlive" /></div>
+    <IcpFooter v-if="showIcpFooter" />
   </div>
 </template>
 
@@ -8,6 +9,8 @@
 import TduckForm from 'tduck-form-generator'
 import { getCurrentDomain } from '@/utils'
 import { brand, resolveSystemName } from '@/config/brand'
+import IcpFooter from '@/components/IcpFooter.vue'
+import { shouldDisplayIcp } from '@/config/compliance'
 function cachedName() {
   try {
     return resolveSystemName(JSON.parse(localStorage.getItem('systemConfig') || '{}')?.systemName)
@@ -17,6 +20,12 @@ function cachedName() {
 }
 
 export default {
+  components: { IcpFooter },
+  computed: {
+    showIcpFooter() {
+      return shouldDisplayIcp(this.$route.path)
+    }
+  },
   provide() {
     return {
       reload: this.reload
@@ -69,3 +78,27 @@ export default {
   }
 }
 </script>
+
+<style lang="scss">
+#app.has-icp-footer {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.icp-page-content {
+  display: contents;
+}
+.has-icp-footer > .icp-page-content {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.has-icp-footer > .icp-page-content > .demand-shell {
+  height: 100%;
+}
+.has-icp-footer > .icp-page-content > .demand-login {
+  min-height: 100%;
+}
+</style>
