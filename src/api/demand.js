@@ -91,6 +91,7 @@ export const exchangeLogin = (ticket) => request.post('/auth/oidc/exchange', { t
 export const downloadAttachment = (id, data) =>
   request.post(`/demand-api/requests/${id}/attachment`, data, {
     responseType: 'blob',
+    silent: true,
     skipAuthentication: !!data.queryCode
   })
 export const notices = (params) => request.get('/demand-api/notices', { params })

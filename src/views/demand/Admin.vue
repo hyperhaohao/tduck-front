@@ -191,7 +191,9 @@
                       <el-tag type="info" size="mini">只收集</el-tag>
                     </template>
                     <template v-else>
-                      <el-tag v-if="s.row.publicationPublished" type="success" size="mini">已公示</el-tag>
+                      <el-tag v-if="s.row.approvalStatus === 'PENDING'" type="warning" size="mini">待审批</el-tag>
+                      <el-tag v-else-if="s.row.approvalStatus === 'REJECTED'" type="danger" size="mini">已驳回</el-tag>
+                      <el-tag v-else-if="s.row.publicationPublished" type="success" size="mini">已公示</el-tag>
                       <el-tag v-else-if="s.row.publicationArchived" type="info" size="mini">已归档</el-tag>
                       <el-tag v-else-if="s.row.publicationSkipped" type="info" size="mini">不公示</el-tag>
                       <el-tag v-else-if="s.row.decision !== 'REJECTED' && s.row.progress !== 'COMPLETED'" type="warning" size="mini">待公示</el-tag>
@@ -215,7 +217,11 @@
                 ><template slot-scope="s"
                   ><template v-if="col.type === 'FIELD'">{{ tableFieldValue(s.row, col.key) }}</template
                   ><template v-else-if="col.key === 'decision'">{{
-                    s.row.collectOnly ? '只收集' : decisions[s.row.decision]
+                    s.row.collectOnly
+                      ? '只收集'
+                      : s.row.approvalStatus === 'REJECTED'
+                        ? '已驳回'
+                        : decisions[s.row.decision]
                   }}</template
                   ><template v-else-if="col.key === 'progress'">{{
                     s.row.collectOnly ? '—' : progresses[s.row.progress]
@@ -260,11 +266,13 @@
                       <el-tag size="small" type="info">只收集</el-tag>
                     </template>
                     <template v-else>
-                      <el-tag size="small">{{ decisions[row.decision] }}</el-tag
+                      <el-tag v-if="row.approvalStatus === 'PENDING'" type="warning" size="small">待审批</el-tag>
+                      <el-tag v-else-if="row.approvalStatus === 'REJECTED'" type="danger" size="small">已驳回</el-tag>
+                      <el-tag v-if="row.approvalStatus !== 'REJECTED'" size="small">{{ decisions[row.decision] }}</el-tag
                       ><el-tag v-if="row.publicationPublished" type="success" size="small">已公示</el-tag
                       ><el-tag v-else-if="row.publicationArchived" type="info" size="small">已归档</el-tag
                       ><el-tag v-else-if="row.publicationSkipped" type="info" size="small">不公示</el-tag
-                      ><el-tag v-else type="warning" size="small">待公示</el-tag
+                      ><el-tag v-else-if="row.approvalStatus !== 'REJECTED'" type="warning" size="small">待公示</el-tag
                       ><el-tag v-if="row.followupPending" type="warning" size="small">追问</el-tag>
                     </template>
                   </div>

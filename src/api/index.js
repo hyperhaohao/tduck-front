@@ -6,6 +6,11 @@ import router from '@/router/index'
 import store from '@/store/index'
 import signMd5Utils from '@/utils/sign'
 
+// 原表单上传组件（el-upload）不经过 axios 拦截器，需要单独携带当前登录令牌，
+// 否则需求收集单的上传会被服务端视为匿名请求而拒绝。
+window.tduckUploadHeaders = () =>
+  store.getters['user/isLogin'] ? { token: store.state.user.token } : {}
+
 const toLogin = () => {
   // 需求模块统一走 Casdoor 入口，其余原表单页面仍进本地登录页。
   const current = router.currentRoute
@@ -69,7 +74,17 @@ api.interceptors.response.use(
       return response
     }
     let errCodes = [500, 405, 403, 409, 429]
-    const res = response.data
+    let res = response.data
+    // 下载接口以 Blob 接收响应，业务错误仍是 JSON；仅对需要统一提示的错误码解析。
+    if (res instanceof Blob && res.type.includes('json')) {
+      try {
+        const parsed = JSON.parse(await res.text())
+        if (parsed && (errCodes.includes(parsed.code) || parsed.code === 401 || parsed.code === 416))
+          res = parsed
+      } catch (e) {
+        // 非标准错误体保留原始 Blob，由调用方处理。
+      }
+    }
     if (res.code === 200) {
       return Promise.resolve(res)
     } else if (errCodes.includes(res.code)) {

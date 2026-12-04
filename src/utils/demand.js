@@ -49,7 +49,13 @@ export async function refreshDemand() {
   })
   return demandState
 }
-export const decisions = { PENDING: '待评估', ACCEPTED: '采纳', DEFERRED: '暂缓', REJECTED: '不采纳' }
+export const decisions = {
+  PENDING: '待评估',
+  ACCEPTED: '采纳',
+  DEFERRED: '暂缓',
+  REJECTED: '不采纳',
+  APPROVAL_REJECTED: '已驳回'
+}
 export const approvalModes = {
   NONE: '不审批',
   DIRECT: '直属主管审批',
@@ -65,6 +71,39 @@ export const approvalStepStatuses = {
 export const outcomeDecisions = { ACCEPTED: '采纳', DEFERRED: '暂缓', REJECTED: '不采纳' }
 export const progresses = { NONE: '—', PLANNED: '待实施', IN_PROGRESS: '实施中', COMPLETED: '已完成' }
 export const badgeValue = (value) => Math.max(0, Number(value) || 0)
+
+/** 上传字段只有文件名、没有有效地址时返回文件名；提交前用于阻止坏附件入库。 */
+export function brokenAttachmentNames(model) {
+  const names = new Set()
+  const uploadKey = /^(upload|image_upload)/i
+  function checkValue(value) {
+    if (Array.isArray(value)) {
+      value.forEach(checkValue)
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    const name = String(value.name == null ? '' : value.name).trim()
+    const url = String(value.url == null ? '' : value.url).trim()
+    if (name && (!url || ['undefined', 'null'].includes(url.toLowerCase()))) {
+      names.add(name)
+      return
+    }
+    Object.keys(value).forEach((key) => scanValue(value[key]))
+  }
+  function scanValue(value) {
+    if (Array.isArray(value)) {
+      value.forEach(scanValue)
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    Object.keys(value).forEach((key) => {
+      if (uploadKey.test(key)) checkValue(value[key])
+      else scanValue(value[key])
+    })
+  }
+  scanValue(model)
+  return Array.from(names)
+}
 export function safeLocalPath(path, fallback = '/demand/home') {
   return typeof path === 'string' &&
     path.startsWith('/') &&

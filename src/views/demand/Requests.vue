@@ -108,6 +108,8 @@
             ><template v-if="col.type === 'FIELD'">{{ fieldValue(s.row, col.key) }}</template
             ><template v-else-if="col.key === 'decision'"
               ><el-tag v-if="s.row.collectOnly" type="info" size="small">只收集</el-tag
+              ><el-tag v-else-if="s.row.approvalStatus === 'REJECTED'" type="danger" size="small"
+                >已驳回</el-tag
               ><el-tag v-else :type="tag(s.row.decision)" size="small">{{
                 decisions[s.row.decision]
               }}</el-tag></template
@@ -162,7 +164,9 @@
                 <el-tag v-if="row.approvalStatus === 'PENDING'" type="warning" size="small">待审批</el-tag>
                 <el-tag v-else-if="row.approvalStatus === 'REJECTED'" type="danger" size="small">已驳回</el-tag>
                 <template v-if="!approval">
-                  <el-tag :type="tag(row.decision)" size="small">{{ decisions[row.decision] }}</el-tag
+                  <el-tag v-if="row.approvalStatus !== 'REJECTED'" :type="tag(row.decision)" size="small">{{
+                    decisions[row.decision]
+                  }}</el-tag
                   ><el-tag v-if="row.progress !== 'NONE'" type="info" size="small">{{ progresses[row.progress] }}</el-tag
                   ><el-tag v-if="row.publicationPublished" type="success" size="small">已公示</el-tag
                   ><el-tag v-else-if="row.publicationArchived" type="info" size="small">已归档</el-tag

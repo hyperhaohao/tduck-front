@@ -189,7 +189,7 @@ function makeDetail(opts = {}) {
         approvers: [{ userId: '20', name: opts.approvalLeaderName || '人员20' }]
       }]
     : []
-  return { ...row, collectOnly, decision: opts.pendingDecision ? 'PENDING' : row.decision, department: opts.department || ['瑞玛电气 / 技术中心'], canViewTable: staff, canHandle: !collectOnly && staff && opts.canHandle !== false, canAssign: !collectOnly && staff && opts.canAssign !== false, canPublish: !collectOnly && staff && opts.canPublish !== false, canManage: staff && opts.canManage !== false, canFollowUp: !collectOnly && !!opts.canFollowUp, followupPending: !collectOnly && !!opts.followupPending, publicationSkipped: false, approvalStatus, approvalMode, approvalStep, approvalSteps: opts.approvalSteps || defaultSteps, approvalLeaderName: opts.approvalLeaderName || null, approvalComment: opts.approvalComment || '', canApprove: !!opts.canApprove, originalData: { title: row.title, description: '希望能按设备编号查询维护历史，减少重复查找。' }, formFields: [{ value: 'title', label: '需求标题' }, { value: 'description', label: '需求说明' }], reason: '采纳，已安排实施。', completion: '', messages: opts.noReply ? [] : [{ id: 'reply-1', kind: 'REPLY', authorName: '测试经办人', content: '已完成初步评估，目前正在实施。', createTime: '2026-11-13 10:00:00' }], publication: null }
+  return { ...row, collectOnly, decision: opts.pendingDecision ? 'PENDING' : row.decision, department: opts.department || ['瑞玛电气 / 技术中心'], canViewTable: staff, canHandle: !collectOnly && staff && opts.canHandle !== false, canAssign: !collectOnly && staff && opts.canAssign !== false, canPublish: !collectOnly && staff && opts.canPublish !== false, canManage: staff && opts.canManage !== false, canFollowUp: !collectOnly && !!opts.canFollowUp, followupPending: !collectOnly && !!opts.followupPending, publicationSkipped: false, approvalStatus, approvalMode, approvalStep, approvalSteps: opts.approvalSteps || defaultSteps, approvalLeaderName: opts.approvalLeaderName || null, approvalComment: opts.approvalComment || '', canApprove: !!opts.canApprove, originalData: opts.originalData || { title: row.title, description: '希望能按设备编号查询维护历史，减少重复查找。' }, formFields: opts.formFields || [{ value: 'title', label: '需求标题' }, { value: 'description', label: '需求说明' }], reason: '采纳，已安排实施。', completion: '', messages: opts.noReply ? [] : [{ id: 'reply-1', kind: 'REPLY', authorName: '测试经办人', content: '已完成初步评估，目前正在实施。', createTime: '2026-11-13 10:00:00' }], publication: null }
 }
 async function mockApi(page, role = 'all', opts = {}) {
   detail = makeDetail(opts)
@@ -457,6 +457,15 @@ async function mockApi(page, role = 'all', opts = {}) {
       calls.push({ type: 'deleteDemand', id, body: route.request().postDataJSON() })
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
     }
+    if (/^\/demand-api\/requests\/[^/]+\/attachment$/.test(api) && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() || {}
+      calls.push({ type: 'downloadAttachment', url: body.url })
+      return route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="attachment.png"' },
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+      })
+    }
     if (/^\/demand-api\/admin\/forms\/[^/]+$/.test(api) && route.request().method() === 'POST') {
       const key = decodeURIComponent(api.split('/')[4])
       const body = route.request().postDataJSON() || {}
@@ -584,7 +593,8 @@ async function mockApi(page, role = 'all', opts = {}) {
       if (scope === 'approval') {
         data = { rows: [{ ...row, approvalStatus: 'PENDING', decision: 'PENDING', progress: 'NONE', handlerName: '', collectOnly: false }], total: 1 }
       } else {
-        const aRows = [{ ...row, collectOnly, publicationPublished: !!options.publishedFirst, followupPending: !!options.followupPending }, { ...rowA2, collectOnly, decision: options.pendingSecond ? 'PENDING' : rowA2.decision }]
+        const listApprovalStatus = options.listApprovalStatus
+        const aRows = [{ ...row, approvalStatus: listApprovalStatus, collectOnly, publicationPublished: !!options.publishedFirst, followupPending: !!options.followupPending }, { ...rowA2, approvalStatus: listApprovalStatus, collectOnly, decision: options.pendingSecond ? 'PENDING' : rowA2.decision }]
         const rows = role === 'assigned'
           ? formKey === 'B' ? [] : aRows
           : formKey === 'A' ? aRows : formKey === 'B' ? [{ ...rowB, collectOnly }] : [...aRows, { ...rowB, collectOnly }]
@@ -667,6 +677,10 @@ async function mockApi(page, role = 'all', opts = {}) {
 }
 async function login(page) { await page.addInitScript(() => { localStorage.setItem('token', 'synthetic-session'); localStorage.setItem('userInfo', JSON.stringify({ name: '测试员工', admin: true })) }) }
 async function noOverflow(page) { expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy() }
+async function noTreeRowOverflow(page) {
+  const gaps = await page.evaluate(() => [...document.querySelectorAll('.org-tree-row')].map((row) => row.scrollWidth - row.clientWidth))
+  expect(gaps.every((gap) => gap <= 1)).toBeTruthy()
+}
 async function noInnerOverflow(page) {
   const bad = await page.evaluate(() => {
     const nodes = [document.querySelector('.demand-main'), document.querySelector('.demand-page')].filter(Boolean)
@@ -711,6 +725,36 @@ test('detail shows department snapshot first and hides legacy keys', async ({ pa
   await expect(fields.filter({ hasText: '需求优先级' })).toContainText('P0 紧急且重要，需尽快启动')
   await expect(fields.filter({ hasText: '填报人部门' })).toHaveCount(1)
   await expect(drawer).not.toContainText('demandDept')
+})
+test('detail shows attachment thumbnails, downloads on click and marks broken uploads', async ({ page }) => {
+  await login(page); await mockApi(page)
+  detail.originalData = {
+    title: '附件测试',
+    image_upload1: [{ name: '漫画图.png', url: 'http://192.168.1.240:18000/u/synthetic/pic.png' }],
+    upload1: [{ name: '说明.pdf', url: 'http://192.168.1.240:18000/u/synthetic/file.pdf' }, { name: 'IMG_2151.jpeg' }]
+  }
+  detail.formFields = [
+    { value: 'title', label: '需求标题' },
+    { value: 'image_upload1', label: '图片上传', type: 'IMAGE_UPLOAD' },
+    { value: 'upload1', label: '文件上传', type: 'UPLOAD' }
+  ]
+  await page.goto('/demand/pending'); await expect(page.getByRole('heading', { name: '待我处理', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const drawer = page.locator('.demand-detail-drawer')
+  await expect(drawer.locator('.attachment-thumb')).toBeVisible()
+  const imageRequests = () => calls.filter((c) => c.type === 'downloadAttachment' && c.url.includes('/pic.png')).length
+  expect(imageRequests()).toBe(1)
+  const before = calls.filter((c) => c.type === 'downloadAttachment').length
+  await drawer.getByRole('button', { name: '说明.pdf', exact: true }).click()
+  await expect.poll(() => calls.filter((c) => c.type === 'downloadAttachment' && c.url.includes('/file.pdf')).length).toBe(1)
+  await drawer.getByRole('button', { name: '漫画图.png', exact: true }).click()
+  await page.waitForTimeout(200)
+  expect(calls.filter((c) => c.type === 'downloadAttachment').length).toBe(before + 1)
+  await drawer.getByRole('button', { name: '预览' }).click()
+  await expect(page.locator('.el-dialog').filter({ hasText: '附件预览' })).toBeVisible()
+  await expect(drawer.getByText('未上传成功')).toBeVisible()
+  await expect(drawer.getByRole('button', { name: 'IMG_2151.jpeg', exact: true })).toHaveCount(0)
 })
 test('outcome requires an explicit decision and shows required markers', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page, 'manager')
@@ -829,6 +873,26 @@ test('anonymous lookup requires code and never exposes handler controls', async 
 test('write defaults to login and anonymous mode is optional', async ({ page }) => {
   await mockApi(page); const errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto('/s/A'); await expect(page.getByRole('button', { name: '登录并开始填写' })).toBeVisible(); await expect(page.getByText('匿名填写', { exact: true })).toBeVisible(); await expect(page.locator('.form-container')).toHaveCount(0); expect(errors).toEqual([])
   await page.getByText('匿名填写', { exact: true }).click(); await expect(page.getByRole('button', { name: '登录并开始填写' })).toHaveCount(0); await expect(page.getByText('本次匿名提交，不关联登录账户。提交后请保存查询码。')).toBeVisible()
+})
+test('write blocks attachments without url before submit', async ({ page }) => {
+  await login(page); await mockApi(page)
+  const creates = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/user\/form\/data\/(public\/)?create$/.test(new URL(request.url()).pathname)) creates.push(request.url())
+  })
+  await page.goto('/s/A'); await expect(page.locator('.form-container')).toBeVisible()
+  const state = await page.evaluate(async () => {
+    const vm = document.querySelector('.write-container').__vue__
+    await vm.submitForm({ formModel: { title: '附件测试', image_upload1: [{ name: 'IMG_2151.jpeg' }] }, formId: 1 })
+    return { managed: vm.demandMeta.managed, status: vm.writeStatus }
+  })
+  await expect(page.locator('.el-message--error')).toContainText('附件未上传成功')
+  expect(state.managed).toBe(true); expect(state.status).toBe(1); expect(creates).toEqual([])
+  await page.evaluate(async () => {
+    const vm = document.querySelector('.write-container').__vue__
+    await vm.submitForm({ formModel: { title: '附件测试', image_upload1: [{ name: 'ok.jpg', url: 'http://storage.test/u/A/ok.jpg' }] }, formId: 1 })
+  })
+  await expect.poll(() => creates.length).toBe(1)
 })
 test('wechat-only form shows guidance instead of reload loop outside wechat', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 }); await login(page)
@@ -1357,7 +1421,8 @@ test('user management page sets and shows department leader', async ({ page }) =
   await page.goto('/demand/users'); await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible()
   const panel = page.locator('.org-structure')
   const deptRow = panel.locator('.org-tree-row').filter({ hasText: '技术部' }).first()
-  await deptRow.hover()
+  await deptRow.locator('.org-tree-name').click()
+  await expect(deptRow.getByRole('button', { name: '编辑' })).toBeVisible()
   await deptRow.getByRole('button', { name: '编辑' }).click()
   const dialog = page.locator('.el-dialog:visible')
   await dialog.locator('.el-select').first().click()
@@ -1368,6 +1433,7 @@ test('user management page sets and shows department leader', async ({ page }) =
   await expect(panel.locator('.org-tree')).toContainText('主管 测试经办人')
   await expect(panel.locator('.org-member-panel .org-panel-head')).toContainText('主管：测试经办人')
   await noOverflow(page)
+  await noTreeRowOverflow(page)
 })
 
 test('department leaders support multiple selection and display', async ({ page }) => {
@@ -1375,7 +1441,8 @@ test('department leaders support multiple selection and display', async ({ page 
   await page.goto('/demand/users'); await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible()
   const panel = page.locator('.org-structure')
   const deptRow = panel.locator('.org-tree-row').filter({ hasText: '技术部' }).first()
-  await deptRow.hover()
+  await deptRow.locator('.org-tree-name').click()
+  await expect(deptRow.getByRole('button', { name: '编辑' })).toBeVisible()
   await deptRow.getByRole('button', { name: '编辑' }).click()
   const dialog = page.locator('.el-dialog:visible')
   const leaderSelect = dialog.locator('.el-form-item').filter({ hasText: '部门主管' }).locator('.el-select')
@@ -1391,6 +1458,38 @@ test('department leaders support multiple selection and display', async ({ page 
   await expect(panel.locator('.org-tree')).toContainText('主管 测试经办人 等2人')
   await expect(panel.locator('.org-member-panel .org-panel-head')).toContainText('主管：测试经办人 等2人')
   await noOverflow(page)
+  await noTreeRowOverflow(page)
+})
+
+test('department row actions expand on the selected row without hover', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
+  await page.goto('/demand/users')
+  const panel = page.locator('.org-structure')
+  const nestedRow = panel.locator('.org-tree-row').filter({ hasText: '研发组' }).first()
+  await expect(nestedRow.getByRole('button', { name: '编辑' })).toBeHidden()
+  await nestedRow.locator('.org-tree-name').click()
+  await expect(nestedRow.getByRole('button', { name: '添加下级' })).toBeVisible()
+  await expect(nestedRow.getByRole('button', { name: '编辑' })).toBeVisible()
+  await expect(nestedRow.getByRole('button', { name: '删除' })).toBeVisible()
+  await expect(panel.locator('.org-tree-row').filter({ hasText: '技术部' }).first().getByRole('button', { name: '编辑' })).toBeHidden()
+  await noTreeRowOverflow(page)
+  const actionsInside = await page.evaluate(() => {
+    const side = document.querySelector('.org-dept-panel').getBoundingClientRect()
+    const actions = document.querySelector('.org-tree-row.is-active .org-tree-actions').getBoundingClientRect()
+    return actions.right <= side.right - 11
+  })
+  expect(actionsInside).toBeTruthy()
+  await noOverflow(page)
+  await page.screenshot({ path: 'test-results/users-actions-1024.png', fullPage: true, animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  const mobilePanel = page.locator('.org-structure')
+  const mobileRow = mobilePanel.locator('.org-tree-row').filter({ hasText: '研发组' }).first()
+  await mobileRow.locator('.org-tree-name').click()
+  await expect(mobileRow.getByRole('button', { name: '编辑' })).toBeVisible()
+  await noTreeRowOverflow(page)
+  await noOverflow(page)
+  await page.screenshot({ path: 'test-results/users-actions-390.png', fullPage: true, animations: 'disabled' })
 })
 
 test('opening the designer does not inject the department field', async ({ page }) => {
@@ -1935,6 +2034,41 @@ test('leader rejection requires a comment', async ({ page }) => {
   const call = calls.find(c => c.type === 'decideApproval')
   expect(call.body.decision).toBe('REJECT')
   await expect(drawer.getByText('部门主管驳回：信息不足，请补充', { exact: true })).toBeVisible()
+})
+
+test('approval rejected demand shows rejected result and acted leader', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await login(page)
+  const approvalSteps = [
+    { stepNo: 1, deptName: '售后管理部', status: 'REJECTED', comment: '通用的设计', actedByName: '孙祯荣', actedAt: '2026-12-04 22:00:00', approvers: [{ userId: '20', name: '宋娇娇' }, { userId: '30', name: '孙祯荣' }] }
+  ]
+  await mockApi(page, 'all', { approvalStatus: 'REJECTED', approvalSteps, listApprovalStatus: 'REJECTED', pendingDecision: true, canViewTable: true })
+  await page.goto('/demand/mine')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.locator('.demand-list-desktop').getByText('已驳回', { exact: true }).first()).toBeVisible()
+  await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const drawer = page.locator('.demand-detail-drawer')
+  await expect(drawer.locator('.demand-tags').getByText('已驳回', { exact: true })).toBeVisible()
+  await expect(drawer.getByText(/主管：宋娇娇、孙祯荣/)).toBeVisible()
+  await expect(drawer.getByText('或签', { exact: true })).toBeVisible()
+  await expect(drawer.getByText(/处理人：孙祯荣/)).toBeVisible()
+})
+
+test('attachment without stored url shows upload failure', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await login(page)
+  await mockApi(page, 'all', {
+    formFields: [
+      { value: 'title', label: '需求标题' },
+      { value: 'attachment1795', label: '附图', type: 'IMAGE_UPLOAD' }
+    ],
+    originalData: { title: row.title, attachment1795: [{ name: 'IMG_2151.jpeg' }] }
+  })
+  await page.goto('/demand/mine')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const drawer = page.locator('.demand-detail-drawer')
+  await expect(drawer.getByText('附图', { exact: true })).toBeVisible()
+  await expect(drawer.getByText('未上传成功', { exact: true })).toBeVisible()
+  await expect(drawer.getByText('IMG_2151.jpeg')).toBeVisible()
 })
 
 test('hierarchy approval advances level by level', async ({ page }) => {

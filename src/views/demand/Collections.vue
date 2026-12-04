@@ -154,7 +154,8 @@
           <span>{{ item.title }}</span>
           <div class="demand-tags">
             <el-tag v-if="item.unread" size="small" type="danger">未读</el-tag
-            ><el-tag size="small">{{ decisions[item.decision] }}</el-tag
+            ><el-tag v-if="item.approvalStatus === 'REJECTED'" size="small" type="danger">已驳回</el-tag
+            ><el-tag v-else size="small">{{ decisions[item.decision] }}</el-tag
             ><span class="demand-muted">{{ progresses[item.progress] }}</span>
           </div>
         </div>

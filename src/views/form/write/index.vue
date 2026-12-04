@@ -96,6 +96,7 @@ import 'tduck-form-generator/dist/TduckForm.css'
 import { getQueryString } from '@/utils'
 import constants from '@/utils/constants'
 import { removeFormData } from '@/utils/db'
+import { brokenAttachmentNames } from '@/utils/demand'
 import { getAuthorizationUrl, getAuthorizationUserInfo, getWxSignature } from '@/api/project/wxmp'
 import { isWxEnv, onlyWxOpenHandle, setWxConfig } from './wx'
 import TduckFormMixin from '../TduckFormMixin'
@@ -345,6 +346,13 @@ export default {
       })
     },
     async submitForm(data) {
+      if (this.demandMeta.managed) {
+        const broken = brokenAttachmentNames(data && data.formModel)
+        if (broken.length) {
+          this.$message.error('附件未上传成功，请重新上传：' + broken.join('、'))
+          return
+        }
+      }
       // 完成时间
       this.submitFormData.completeTime = document.getElementById('inActiveTime').innerText
       this.submitFormData.wxUserInfo = this.wxUserInfo

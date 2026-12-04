@@ -6,6 +6,7 @@
     :close-on-click-modal="false"
     :destroy-on-close="true"
     custom-class="demand-detail-drawer"
+    @closed="clearAttachments"
   >
     <div v-loading="loading">
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -20,7 +21,8 @@
             <el-tag type="info">只收集</el-tag>
           </template>
           <template v-else>
-            <el-tag>{{ decisions[detail.decision] }}</el-tag
+            <el-tag v-if="detail.approvalStatus === 'REJECTED'" type="danger">已驳回</el-tag>
+            <el-tag v-else>{{ decisions[detail.decision] }}</el-tag
             ><el-tag v-if="detail.progress !== 'NONE'" type="info">{{ progresses[detail.progress] }}</el-tag>
           </template>
         </div>
@@ -52,16 +54,51 @@
           <div v-for="field in displayFields" :key="field.key" class="original-field">
             <span class="field-label">{{ field.label }}</span>
             <div class="field-content">
-              <template v-if="field.files.length"
-                ><el-button
-                  v-for="(file, index) in field.files"
-                  :key="index"
-                  type="text"
-                  icon="el-icon-paperclip"
-                  @click="download(file)"
-                  >{{ file.name || '下载附件' }}</el-button
+              <div v-if="field.files.length" class="attachment-list">
+                <div v-for="(file, index) in field.files" :key="index" class="attachment-item">
+                  <img
+                    v-if="isImage(file) && thumbnails[file.url]"
+                    :src="thumbnails[file.url]"
+                    :alt="file.name || '附件缩略图'"
+                    class="attachment-thumb"
+                    @click="download(file)"
+                  />
+                  <span v-else class="attachment-icon" @click="download(file)"
+                    ><i :class="isImage(file) ? 'el-icon-picture-outline' : 'el-icon-document'"></i
+                  ></span>
+                  <div class="attachment-meta">
+                    <el-button
+                      type="text"
+                      class="attachment-name"
+                      :loading="downloading === file.url"
+                      @click="download(file)"
+                      >{{ file.name || '下载附件' }}</el-button
+                    >
+                    <el-button
+                      v-if="isImage(file)"
+                      type="text"
+                      icon="el-icon-view"
+                      class="attachment-preview-btn"
+                      @click="preview(file)"
+                      >预览</el-button
+                    >
+                  </div>
+                </div>
+              </div>
+              <template v-if="field.brokenFiles.length"
+                ><span
+                  v-for="(file, index) in field.brokenFiles"
+                  :key="'broken-' + index"
+                  class="broken-file"
+                  ><el-tag type="danger" size="mini">未上传成功</el-tag>
+                  {{ file.name }}</span
                 ></template
-              ><span v-else class="demand-preline">{{ field.text }}</span>
+              >
+              <span
+                v-if="!field.files.length && !field.brokenFiles.length"
+                class="demand-preline"
+                >{{ field.text }}</span
+              >
             </div>
           </div>
         </section>
@@ -138,6 +175,13 @@
               </div>
               <p class="demand-muted">
                 主管：{{ approverNames(step) }}
+                <el-tag
+                  v-if="(step.approvers || []).length > 1"
+                  size="mini"
+                  type="info"
+                  effect="plain"
+                  >或签</el-tag
+                >
                 <template v-if="step.actedByName"> · 处理人：{{ step.actedByName }}</template>
               </p>
               <p v-if="step.comment" class="demand-preline">意见：{{ step.comment }}</p>
@@ -315,6 +359,21 @@
         </section>
       </template>
     </div>
+    <el-dialog
+      title="附件预览"
+      :visible.sync="previewVisible"
+      :width="mobile ? '94%' : '760px'"
+      append-to-body
+      @closed="clearPreview"
+    >
+      <div class="attachment-preview">
+        <img v-if="previewUrl" :src="previewUrl" :alt="previewName" />
+      </div>
+      <span slot="footer"
+        ><el-button @click="previewVisible = false">关闭</el-button
+        ><el-button type="primary" @click="download(previewFile)">下载附件</el-button></span
+      >
+    </el-dialog>
   </el-drawer>
 </template>
 <script>
@@ -352,6 +411,13 @@ export default {
       followupText: '',
       approvalComment: '',
       approvalStepLabels: approvalStepStatuses,
+      previewVisible: false,
+      previewUrl: '',
+      previewName: '',
+      previewFile: null,
+      thumbnails: {},
+      blobCache: {},
+      downloading: '',
       result: {},
       publication: {},
       decisions,
@@ -449,6 +515,7 @@ export default {
           key: dataKey,
           label: field.label || dataKey,
           files: this.findFiles(data[dataKey]),
+          brokenFiles: this.findBrokenFiles(data[dataKey]),
           text: this.display(data[dataKey])
         })
       })
@@ -460,6 +527,7 @@ export default {
           key,
           label: key,
           files: this.findFiles(data[key]),
+          brokenFiles: this.findBrokenFiles(data[key]),
           text: this.display(data[key])
         })
       })
@@ -473,6 +541,7 @@ export default {
           key: '__department__',
           label: '填报人部门',
           files: [],
+          brokenFiles: [],
           text: values.join('、') || '—'
         },
         ...rows
@@ -507,6 +576,7 @@ export default {
       return config.demandDept === true || config.demandDept === 'true'
     },
     async open(id, receipt) {
+      this.clearAttachments()
       this.id = id
       this.anonymousReceipt = receipt || null
       this.detail = null
@@ -572,6 +642,7 @@ export default {
         this.error = e.msg || '无法读取需求，请刷新后重试。'
       } finally {
         this.loading = false
+        this.loadThumbnails()
       }
     },
     async run(action, success) {
@@ -680,29 +751,107 @@ export default {
       if (Array.isArray(value)) return value.map(this.display).join('、')
       return typeof value === 'object' ? Object.values(value).map(this.display).join(' / ') : String(value)
     },
+    validUrl(url) {
+      const value = String(url == null ? '' : url).trim()
+      return !!value && !['undefined', 'null'].includes(value.toLowerCase())
+    },
     findFiles(value) {
       if (Array.isArray(value)) return value.flatMap((v) => this.findFiles(v))
       if (value && typeof value === 'object')
-        return value.url ? [value] : Object.values(value).flatMap((v) => this.findFiles(v))
+        return this.validUrl(value.url)
+          ? [value]
+          : Object.values(value).flatMap((v) => this.findFiles(v))
       return []
     },
-    async download(file) {
+    findBrokenFiles(value) {
+      if (Array.isArray(value)) return value.flatMap((v) => this.findBrokenFiles(v))
+      if (!value || typeof value !== 'object') return []
+      if (this.validUrl(value.url)) return []
+      if (value.name) return [value]
+      return Object.values(value).flatMap((v) => this.findBrokenFiles(v))
+    },
+    isImage(file) {
+      const name = String((file && (file.name || file.url)) || '').toLowerCase()
+      return /\.(png|jpe?g|gif|bmp|webp|tiff?)$/.test(name)
+    },
+    async fetchBlob(file) {
+      if (!file || !this.validUrl(file.url)) return null
+      if (this.blobCache[file.url]) return this.blobCache[file.url]
       const response = await downloadAttachment(this.id, {
         url: file.url,
         queryCode: this.anonymousReceipt ? this.anonymousReceipt.queryCode : null
       })
       const blob = response instanceof Blob ? response : response.data
-      if (!(blob instanceof Blob)) return this.$message.error('附件下载失败')
-      if (blob.type.includes('json')) {
-        this.$message.error('附件无法下载或访问权限已变化')
-        return
+      if (!(blob instanceof Blob) || blob.type.includes('json')) return null
+      this.$set(this.blobCache, file.url, blob)
+      return blob
+    },
+    async loadThumbnails() {
+      if (!this.detail) return
+      const urls = []
+      this.displayFields.forEach((field) => {
+        ;(field.files || []).forEach((file) => {
+          if (this.isImage(file) && file.url && !urls.includes(file.url)) urls.push(file.url)
+        })
+      })
+      for (const url of urls) {
+        if (this.thumbnails[url]) continue
+        try {
+          const blob = await this.fetchBlob({ url })
+          if (!blob) continue
+          this.$set(this.thumbnails, url, URL.createObjectURL(blob))
+        } catch (e) {
+          // 缩略图失败保留文档图标，不影响详情其余内容。
+        }
       }
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = file.name || '需求附件'
-      anchor.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+    clearAttachments() {
+      Object.keys(this.thumbnails).forEach((url) => URL.revokeObjectURL(this.thumbnails[url]))
+      this.thumbnails = {}
+      this.blobCache = {}
+      this.downloading = ''
+      this.clearPreview()
+    },
+    async preview(file) {
+      try {
+        const blob = await this.fetchBlob(file)
+        if (!blob) return this.$message.error('附件无法预览或访问权限已变化')
+        this.clearPreview()
+        this.previewUrl = URL.createObjectURL(blob)
+        this.previewName = file.name || '附件预览'
+        this.previewFile = file
+        this.previewVisible = true
+      } catch (e) {
+        this.$message.error((e && (e.msg || e.message)) || '附件无法预览或访问权限已变化')
+      }
+    },
+    clearPreview() {
+      if (this.previewUrl) URL.revokeObjectURL(this.previewUrl)
+      this.previewUrl = ''
+      this.previewName = ''
+      this.previewFile = null
+    },
+    async download(file) {
+      if (!file || !this.validUrl(file.url)) return this.$message.error('附件未上传成功，无法下载')
+      if (this.downloading) return
+      this.downloading = file.url
+      try {
+        const blob = await this.fetchBlob(file)
+        if (!blob) return this.$message.error('附件无法下载或访问权限已变化')
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = file.name || '需求附件'
+        anchor.style.display = 'none'
+        document.body.appendChild(anchor)
+        anchor.click()
+        document.body.removeChild(anchor)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      } catch (e) {
+        this.$message.error((e && (e.msg || e.message)) || '附件无法下载或访问权限已变化')
+      } finally {
+        this.downloading = ''
+      }
     }
   }
 }
@@ -729,6 +878,75 @@ export default {
 .field-content {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.attachment-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.attachment-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  background: #f5f7fa;
+  object-fit: cover;
+  cursor: pointer;
+}
+.attachment-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  background: #f5f7fa;
+  color: #909399;
+  font-size: 22px;
+  cursor: pointer;
+}
+.attachment-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.attachment-name {
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
+}
+.attachment-preview-btn {
+  padding: 0;
+  font-size: 12px;
+}
+.attachment-meta .el-button + .el-button {
+  margin-left: 0;
+}
+.broken-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+  color: #909399;
+}
+.attachment-preview {
+  text-align: center;
+}
+.attachment-preview img {
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
 }
 .message-author {
   font-weight: 500;
