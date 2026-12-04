@@ -47,12 +47,14 @@
           @node-click="selectDept"
         >
           <template slot-scope="{ data }">
-            <div class="org-tree-row">
-              <span class="org-tree-name" :title="departmentLabel(data.deptKey)">{{ data.name }}</span>
-              <span v-if="leaderText(data)" class="org-leader-tag" :title="leaderTitle(data)"
-                >主管 {{ leaderText(data) }}</span
-              >
-              <span class="org-tree-count">{{ Number(data.memberCount || 0) }} 人</span>
+            <div class="org-tree-row" :class="{ 'is-active': selectedDeptKey === data.deptKey }">
+              <div class="org-tree-main">
+                <span class="org-tree-name" :title="departmentLabel(data.deptKey)">{{ data.name }}</span>
+                <span v-if="leaderText(data)" class="org-leader-tag" :title="leaderTitle(data)"
+                  >主管 {{ leaderText(data) }}</span
+                >
+                <span class="org-tree-count">{{ Number(data.memberCount || 0) }} 人</span>
+              </div>
               <span class="org-tree-actions" @click.stop>
                 <el-button type="text" size="mini" @click="openCreate(data)">添加下级</el-button>
                 <el-button type="text" size="mini" @click="openEdit(data)">编辑</el-button>
@@ -551,7 +553,19 @@ export default {
 .org-tree {
   margin-bottom: 8px;
 }
+.org-tree ::v-deep .el-tree-node__content {
+  height: auto;
+  min-height: 26px;
+  box-sizing: border-box;
+}
 .org-tree-row {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.org-tree-main {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
@@ -571,7 +585,8 @@ export default {
   font-size: 12px;
 }
 .org-leader-tag {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 120px;
   overflow: hidden;
   white-space: nowrap;
@@ -591,12 +606,25 @@ export default {
 .org-tree-actions {
   flex: 0 0 auto;
   display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
 }
-.org-tree-row:hover .org-tree-actions {
+.org-tree-row.is-active {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px 0 3px;
+}
+.org-tree-row.is-active .org-tree-actions {
   display: inline-flex;
 }
+.org-tree-actions .el-button {
+  padding: 2px 6px;
+  line-height: 20px;
+}
 .org-tree-actions .el-button + .el-button {
-  margin-left: 2px;
+  margin-left: 0;
 }
 .org-unassigned {
   width: 100%;
@@ -702,9 +730,6 @@ export default {
   }
   .org-user-search {
     width: 100%;
-  }
-  .org-tree-actions {
-    display: inline-flex;
   }
 }
 </style>
