@@ -175,6 +175,9 @@
               ><el-button icon="el-icon-setting" @click="openColumnConfig(selectedTableFormKey)">显示列设置</el-button
               ><el-button icon="el-icon-download" :loading="exporting" @click="exportTable"
                 >导出本收集单</el-button
+              ><template v-if="selectedTableFormManage"
+                ><el-button icon="el-icon-plus" @click="openEntry">录入</el-button
+                ><el-button icon="el-icon-upload2" @click="openImport">批量导入</el-button></template
               >
             </div>
             <el-table
@@ -779,6 +782,8 @@
           <p class="demand-muted">原系统超级管理员和配置项管理员拥有全局权限，不在此列表内，也不受本列表撤权影响。</p></template
         ></el-drawer
       >
+      <demand-entry-dialog ref="entry" @created="afterTableUpdate" @view="openEntryDetail" />
+      <demand-import-dialog ref="importDialog" @imported="afterImport" />
       <demand-detail ref="detail" @read="readTableRow" @updated="afterTableUpdate" /></template
     ><el-result v-else icon="warning" title="无后台管理权限" sub-title="请使用具有管理权限的账户访问。" />
   </section>
@@ -786,8 +791,10 @@
 <script>
 import * as api from '@/api/demand'
 import { createFormRequest } from '@/api/project/form'
-import { refreshDemand, decisions, progresses } from '@/utils/demand'
+import { refreshDemand, decisions, progresses, demandState } from '@/utils/demand'
 import DemandDetail from './components/DemandDetail'
+import DemandEntryDialog from './components/DemandEntryDialog'
+import DemandImportDialog from './components/DemandImportDialog'
 import DemandCardCover from './components/DemandCardCover'
 import FormOverview from './components/FormOverview'
 import exportMixin from './exportMixin'
@@ -816,7 +823,14 @@ export default {
   props: {
     mode: { type: String, default: 'admin' }
   },
-  components: { DemandDetail, DemandCardCover, FormOverview, draggable },
+  components: {
+    DemandDetail,
+    DemandEntryDialog,
+    DemandImportDialog,
+    DemandCardCover,
+    FormOverview,
+    draggable
+  },
   mixins: [exportMixin],
   data() {
     return {
@@ -899,6 +913,7 @@ export default {
       tableFormsLoading: false,
       selectedTableFormKey: '',
       selectedTableFormName: '',
+      selectedTableFormManage: false,
       mobile: window.innerWidth < 768,
       roomy: window.innerWidth >= 1440,
       viewportHeight: window.innerHeight,
@@ -1877,6 +1892,7 @@ export default {
     selectTableForm(item) {
       this.selectedTableFormKey = item.formKey
       this.selectedTableFormName = this.plain(item.formName)
+      this.selectedTableFormManage = !!item.canManage || demandState.global
       this.tableKeyword = ''
       this.tableStatus = 'all'
       this.page = 1
@@ -1886,6 +1902,7 @@ export default {
     backToTableForms() {
       this.selectedTableFormKey = ''
       this.selectedTableFormName = ''
+      this.selectedTableFormManage = false
       this.tableKeyword = ''
       this.tableStatus = 'all'
       this.page = 1
@@ -2029,6 +2046,21 @@ export default {
     },
     openDetail(row) {
       this.$refs.detail.open(row.id)
+    },
+    openEntry() {
+      if (!this.selectedTableFormKey || !this.selectedTableFormManage) return
+      this.$refs.entry.open(this.selectedTableFormKey, this.selectedTableFormName)
+    },
+    openImport() {
+      if (!this.selectedTableFormKey || !this.selectedTableFormManage) return
+      this.$refs.importDialog.open(this.selectedTableFormKey, this.selectedTableFormName)
+    },
+    openEntryDetail(id) {
+      this.afterTableUpdate()
+      if (id) this.$refs.detail.open(id)
+    },
+    afterImport() {
+      this.afterTableUpdate()
     }
   }
 }

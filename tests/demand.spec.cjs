@@ -244,6 +244,10 @@ async function mockApi(page, role = 'all', opts = {}) {
     if (url.hostname !== '127.0.0.1') return route.abort()
     if (!['xhr', 'fetch'].includes(route.request().resourceType())) return route.continue()
     const api = url.pathname.replace(/^\/tduck-api/, '')
+    if (api.startsWith('/form/file/upload/')) {
+      calls.push({ type: 'entryUpload' })
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, msg: null, data: '/u/synthetic/entry.pdf' }) })
+    }
     if (!url.pathname.includes('tduck-api') && !api.startsWith('/demand-api/') && !api.startsWith('/auth/') && !api.startsWith('/user/') && !api.startsWith('/mange/')) return route.continue()
     if (api === '/demand-api/export/requests' || api === '/demand-api/export/publications') {
       if (options.exportError) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 400, msg: '导出数据超过上限' }) })
@@ -584,6 +588,61 @@ async function mockApi(page, role = 'all', opts = {}) {
         }
       }
     }
+    else if (/^\/demand-api\/forms\/[^/]+\/entry\/template$/.test(api)) {
+      calls.push({ type: 'entryTemplate' })
+      return route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': "attachment; filename*=UTF-8''entry.xlsx" }, body: Buffer.from('synthetic-xlsx') })
+    }
+    else if (/^\/demand-api\/forms\/[^/]+\/entry\/schema$/.test(api)) {
+      calls.push({ type: 'entrySchema' })
+      data = {
+        formKey: 'A',
+        formName: '信息化需求征集',
+        fields: [
+          { key: 'f1', label: '需求标题', type: 'INPUT', required: true, supported: true, batchSupported: true, multiple: false, options: [], placeholder: '' },
+          { key: 'f2', label: '需求说明', type: 'TEXTAREA', required: true, supported: true, batchSupported: true, multiple: false, options: [], placeholder: '' },
+          { key: 'f3', label: '需求类别', type: 'RADIO', required: false, supported: true, batchSupported: true, multiple: false, options: [{ label: '设备', value: '1' }, { label: '安全', value: '2' }], placeholder: '' },
+          { key: 'f4', label: '附件', type: 'UPLOAD', required: false, supported: true, batchSupported: false, multiple: false, options: [], placeholder: '', accept: '', limit: 2, fileSize: 10, sizeUnit: 'MB', buttonText: '点击上传' },
+          { key: 'f5', label: '多选类别', type: 'CHECKBOX', required: false, supported: true, batchSupported: true, multiple: true, options: [{ label: '设备', value: '1' }, { label: '安全', value: '2' }], placeholder: '' },
+          { key: 'f6', label: '图片选择', type: 'IMAGE_SELECT', required: false, supported: true, batchSupported: true, multiple: true, options: [{ label: '现场一', value: 'p1' }, { label: '现场二', value: 'p2' }], placeholder: '' }
+        ]
+      }
+    }
+    else if (/^\/demand-api\/forms\/[^/]+\/entry\/users$/.test(api)) {
+      calls.push({ type: 'entryUsers', keyword: url.searchParams.get('keyword') || '' })
+      data = [{ id: '30', name: '测试经办人' }, { id: '31', name: '新增成员' }]
+    }
+    else if (/^\/demand-api\/forms\/[^/]+\/entry\/preview$/.test(api)) {
+      const body = route.request().postDataJSON() || {}
+      calls.push({ type: 'previewEntries', body })
+      data = {
+        rows: (body.rows || []).map((row, index) => {
+          const values = row.values || {}
+          const errors = []
+          const missing = []
+          if (!values.f1) { errors.push('请填写：需求标题'); missing.push('需求标题') }
+          if (!values.f2) { errors.push('请填写：需求说明'); missing.push('需求说明') }
+          if (values.f3 && !['设备', '安全', '1', '2'].includes(values.f3)) errors.push('“需求类别”的选项不存在：' + values.f3)
+          if (row.submitter === '不存在') errors.push('填报人不存在：不存在')
+          const submitterName = !row.submitter ? '测试员工' : row.submitter === '不存在' ? '' : row.submitter
+          return {
+            index: index + 1,
+            submitterId: row.submitter === '不存在' ? null : row.submitter ? '30' : null,
+            submitterName,
+            title: values.f1 || '需求反馈',
+            display: [{ label: '需求标题', text: values.f1 || '' }, { label: '需求说明', text: values.f2 || '' }].filter((item) => item.text),
+            errors,
+            warnings: [],
+            missing,
+            valid: !errors.length
+          }
+        })
+      }
+    }
+    else if (/^\/demand-api\/forms\/[^/]+\/entry$/.test(api) && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() || {}
+      calls.push({ type: 'createEntry', body })
+      data = { id: 'demand-entry-' + calls.length, requestNo: 'REQ-20261205-ENTRY', title: (body.values && body.values.f1) || '需求反馈', submitterId: body.submitterId || null, submitterName: body.submitterId ? '测试经办人' : '测试员工' }
+    }
     else if (/^\/demand-api\/forms\//.test(api)) data = { managed: true, allowAnonymous: api.endsWith('/A'), ...(options.formColumnConfig ? { columnConfig: options.formColumnConfig } : {}) }
     else if (api === '/demand-api/requests') {
       const formKey = url.searchParams.get('formKey')
@@ -613,6 +672,7 @@ async function mockApi(page, role = 'all', opts = {}) {
         : scope === 'handled' ? [handled] : scope === 'table' && role === 'handlerOnly' ? [] : scope === 'pending' ? [pending] : role === 'assigned' ? [all[0]] : all
     }
     else if (api === '/demand-api/requests/demand-1') data = detail
+    else if (/^\/demand-api\/requests\/demand-entry-/.test(api)) data = { ...detail, id: api.split('/').pop(), requestNo: 'REQ-20261205-ENTRY', submittedBy: '30', submittedByName: '测试经办人' }
     else if (api === '/demand-api/admin/forms/A/members') data = memberGrants
     else if (api === '/demand-api/admin/departments') data = departments
     else if (api === '/demand-api/admin/departments/members') data = departmentRoster
@@ -1118,9 +1178,229 @@ test('admin demand table groups by collection, drills down and returns', async (
   await expect(page.getByRole('button', { name: '进入信息化需求征集' })).toBeVisible(); await expect(page.getByRole('button', { name: '进入设备改善需求征集' })).toBeVisible(); await expect(page.locator('.form-overview')).toContainText('需求 2')
   await page.screenshot({ path: 'test-results/form-overview-1024.png', fullPage: true, animations: 'disabled' })
   await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await expect(page.locator('.form-heading')).toHaveText('信息化需求征集')
+  await expect(page.getByRole('button', { name: '录入' })).toBeVisible(); await expect(page.getByRole('button', { name: '批量导入' })).toBeVisible()
   await expect(page.locator('.demand-list-desktop .request-title')).toHaveCount(2); await expect(page.getByRole('columnheader', { name: '提报时间' })).toBeVisible(); await noOverflow(page)
   await page.getByRole('button', { name: '全部收集单' }).click(); await expect(page.getByRole('button', { name: '进入设备改善需求征集' })).toBeVisible(); await noOverflow(page)
   await page.screenshot({ path: 'test-results/admin-table-1024.png', fullPage: true, animations: 'disabled' })
+})
+
+test('manager enters a demand from pending and opens its detail', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '录入' }).click()
+  const dialog = page.locator('.demand-entry-dialog')
+  await expect(dialog).toBeVisible(); await expect(dialog).toContainText('信息化需求征集')
+  const box = await dialog.boundingBox()
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(1025); expect(box.y + box.height).toBeLessThanOrEqual(769)
+  const form = dialog.locator('.demand-entry-form')
+  await form.locator('input.el-input__inner').first().fill('新录入需求')
+  await form.locator('textarea.el-textarea__inner').first().fill('需要新增报表')
+  await dialog.locator('.entry-meta .el-select').click()
+  await page.locator('.el-select-dropdown__item').filter({ hasText: '测试经办人' }).first().click()
+  await dialog.getByRole('button', { name: '保存并查看' }).click()
+  await expect.poll(() => calls.filter((item) => item.type === 'createEntry').length).toBe(1)
+  const entry = calls.find((item) => item.type === 'createEntry').body
+  expect(entry.values.f1).toBe('新录入需求'); expect(entry.values.f2).toBe('需要新增报表'); expect(String(entry.submitterId)).toBe('30')
+  await expect(page.locator('.demand-detail-drawer')).toBeVisible(); await expect(page.locator('.demand-detail-drawer')).toContainText('管理员录入')
+  await expect(page.locator('.demand-detail-drawer .detail-entry-by')).toHaveText(/录入人：测试经办人/)
+})
+
+test('manager uploads an attachment while entering a demand', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '录入' }).click()
+  const dialog = page.locator('.demand-entry-dialog')
+  await expect(dialog).toBeVisible()
+  const form = dialog.locator('.demand-entry-form')
+  await form.locator('input.el-input__inner').first().fill('带附件需求')
+  await form.locator('textarea.el-textarea__inner').first().fill('需要附件说明')
+  await form.locator('input[type="file"]').setInputFiles({ name: '方案.pdf', mimeType: 'application/pdf', buffer: Buffer.from('synthetic-pdf') })
+  await expect.poll(() => calls.filter((item) => item.type === 'entryUpload').length).toBe(1)
+  await expect(dialog).toContainText('方案.pdf')
+  await dialog.getByRole('button', { name: '保存并查看' }).click()
+  await expect.poll(() => calls.filter((item) => item.type === 'createEntry').length).toBe(1)
+  const entry = calls.find((item) => item.type === 'createEntry').body
+  expect(entry.values.f4[0].name).toBe('方案.pdf')
+  expect(entry.values.f4[0].url).toBe('/u/synthetic/entry.pdf')
+})
+
+test('manager selects several options for a checkbox question', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '录入' }).click()
+  const dialog = page.locator('.demand-entry-dialog')
+  await expect(dialog).toBeVisible()
+  const form = dialog.locator('.demand-entry-form')
+  await form.locator('input.el-input__inner').first().fill('多选需求')
+  await form.locator('textarea.el-textarea__inner').first().fill('需要选择多个类别')
+  const group = form.locator('.entry-checkbox-group')
+  await expect(group).toBeVisible()
+  await group.locator('.el-checkbox').filter({ hasText: '设备' }).click()
+  await group.locator('.el-checkbox').filter({ hasText: '安全' }).click()
+  await expect(group.locator('.el-checkbox.is-checked')).toHaveCount(2)
+  await dialog.getByRole('button', { name: '保存并查看' }).click()
+  await expect.poll(() => calls.filter((item) => item.type === 'createEntry').length).toBe(1)
+  const entry = calls.find((item) => item.type === 'createEntry').body
+  expect(entry.values.f5).toEqual(['1', '2'])
+})
+
+test('manager previews pasted rows and imports only valid rows', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '批量导入' }).click()
+  const dialog = page.locator('.demand-import-dialog')
+  await expect(dialog).toBeVisible()
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: '下载录入模板' }).click()])
+  expect(file.suggestedFilename()).toMatch(/^需求录入模板-/)
+  const box = await dialog.boundingBox()
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(1025); expect(box.y + box.height).toBeLessThanOrEqual(769)
+  await dialog.locator('.source-paste textarea').fill('填报人\t需求标题\t需求说明\t需求类别\n张三\t批量需求一\t说明一\t设备\n李四\t批量需求二\t说明二\t安全\n王五\t\t说明三\t未知\n不存在\t批量需求四\t说明四\t设备')
+  await dialog.getByRole('button', { name: '解析粘贴内容' }).click()
+  await expect(dialog).toContainText('共 4 行'); await expect(dialog).toContainText('1 行待补充')
+  await expect(dialog).toContainText('1 行需修正')
+  await expect(dialog.locator('.entry-preview-table .el-table__row')).toHaveCount(4)
+  await expect(dialog.locator('.entry-preview-table .el-table__row').nth(3)).toContainText('待修正')
+  const missingRow = dialog.locator('.entry-preview-table .el-table__row').nth(2)
+  await expect(missingRow).toContainText('待补充')
+  await expect(missingRow.locator('.el-checkbox__input.is-disabled')).toHaveCount(1)
+  const actionStyle = await dialog.locator('.entry-preview-table').getByRole('button', { name: '编辑' }).first().evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { lineHeight: style.lineHeight, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom }
+  })
+  expect(actionStyle).toEqual({ lineHeight: '23px', paddingTop: '0px', paddingBottom: '0px' })
+  await dialog.getByRole('button', { name: /确认导入/ }).click()
+  await expect(dialog).toContainText('已导入 2 条')
+  const creates = calls.filter((item) => item.type === 'createEntry')
+  expect(creates.length).toBe(2); expect(creates[0].body.values.f1).toBe('批量需求一'); expect(creates[1].body.values.f3).toBe('安全')
+  expect(creates[0].body.submitterId).toBe('30')
+  await expect(dialog.getByRole('button', { name: '关闭' })).toBeVisible()
+})
+
+test('batch row missing required field must be completed before import', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '批量导入' }).click()
+  const dialog = page.locator('.demand-import-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.locator('.source-paste textarea').fill('填报人\t需求标题\t需求说明\t需求类别\n张三\t\t说明\t设备')
+  await dialog.getByRole('button', { name: '解析粘贴内容' }).click()
+  await expect(dialog.locator('.entry-preview-table .el-table__row')).toHaveCount(1)
+  await expect(dialog.locator('.entry-preview-table .el-table__row').first()).toContainText('待补充')
+  await expect(dialog.getByRole('button', { name: /确认导入/ })).toBeDisabled()
+  await dialog.locator('.entry-preview-table').getByRole('button', { name: '编辑' }).first().click()
+  const edit = page.locator('[aria-label="编辑导入行"]')
+  await expect(edit).toBeVisible()
+  await edit.locator('.demand-entry-form input.el-input__inner').first().fill('补充后的标题')
+  await edit.getByRole('button', { name: '保存并重新校验' }).click()
+  await expect(edit).toBeHidden()
+  await expect(dialog.locator('.entry-preview-table .el-table__row').first()).toContainText('待导入')
+  await dialog.getByRole('button', { name: /确认导入/ }).click()
+  await expect(dialog).toContainText('已导入 1 条')
+  const create = calls.filter((item) => item.type === 'createEntry').pop()
+  expect(create.body.values.f1).toBe('补充后的标题')
+})
+
+test('batch row edit keeps the multi-select answers', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '批量导入' }).click()
+  const dialog = page.locator('.demand-import-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.locator('.source-paste textarea').fill('填报人\t需求标题\t需求说明\t需求类别\t多选类别\n张三\t批量多选\t说明\t设备\t设备,安全')
+  await dialog.getByRole('button', { name: '解析粘贴内容' }).click()
+  await expect(dialog.locator('.entry-preview-table .el-table__row')).toHaveCount(1)
+  await dialog.locator('.entry-preview-table').getByRole('button', { name: '编辑' }).first().click()
+  const edit = page.locator('[aria-label="编辑导入行"]')
+  await expect(edit).toBeVisible()
+  const group = edit.locator('.entry-checkbox-group')
+  await expect(group.locator('.el-checkbox.is-checked')).toHaveCount(2)
+  await edit.getByRole('button', { name: '保存并重新校验' }).click()
+  await expect(edit).toBeHidden()
+  await dialog.getByRole('button', { name: /确认导入/ }).click()
+  await expect(dialog).toContainText('已导入 1 条')
+  const create = calls.filter((item) => item.type === 'createEntry').pop()
+  expect(create.body.values.f5).toEqual(['1', '2'])
+})
+
+test('batch row edit keeps multiple image-select answers', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '批量导入' }).click()
+  const dialog = page.locator('.demand-import-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.locator('.source-paste textarea').fill('填报人\t需求标题\t需求说明\t需求类别\t图片选择\n张三\t图片多选\t说明\t设备\t现场一,现场二')
+  await dialog.getByRole('button', { name: '解析粘贴内容' }).click()
+  await expect(dialog.locator('.entry-preview-table .el-table__row')).toHaveCount(1)
+  await dialog.locator('.entry-preview-table').getByRole('button', { name: '编辑' }).first().click()
+  const edit = page.locator('[aria-label="编辑导入行"]')
+  await expect(edit).toBeVisible()
+  const item = edit.locator('.el-form-item').filter({ hasText: '图片选择' })
+  await expect(item.locator('.el-select__tags .el-tag')).toHaveCount(2)
+  await edit.getByRole('button', { name: '保存并重新校验' }).click()
+  await expect(edit).toBeHidden()
+  await expect(dialog.locator('.entry-preview-table .el-table__row').first()).toContainText('待导入')
+  await dialog.getByRole('button', { name: /确认导入/ }).click()
+  await expect(dialog).toContainText('已导入 1 条')
+  const create = calls.filter((item) => item.type === 'createEntry').pop()
+  expect(create.body.values.f6).toEqual(['p1', 'p2'])
+})
+
+test('duplicate multi-select row stays unselected until edited or original removed', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '批量导入' }).click()
+  const dialog = page.locator('.demand-import-dialog')
+  await expect(dialog).toBeVisible()
+  const body = '张三\t重复多选\t说明\t设备\t设备,安全'
+  await dialog.locator('.source-paste textarea').fill('填报人\t需求标题\t需求说明\t需求类别\t多选类别\n' + body + '\n' + body)
+  await dialog.getByRole('button', { name: '解析粘贴内容' }).click()
+  const rows = dialog.locator('.entry-preview-table .el-table__row')
+  await expect(rows).toHaveCount(2)
+  await expect(dialog.locator('.preview-summary')).toContainText('1 行重复')
+  await expect(rows.nth(1)).toContainText('未选中')
+  await rows.nth(1).getByRole('button', { name: '编辑' }).click()
+  const edit = page.locator('[aria-label="编辑导入行"]')
+  await expect(edit).toBeVisible()
+  await edit.getByRole('button', { name: '保存并重新校验' }).click()
+  await expect(edit).toBeHidden()
+  await expect(rows.nth(1)).toContainText('未选中')
+  await expect(dialog.locator('.preview-summary')).toContainText('1 行重复')
+  await rows.nth(0).getByRole('button', { name: '删除' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.nth(0)).toContainText('待导入')
+  await expect(dialog.locator('.preview-summary')).not.toContainText('行重复')
+  await dialog.getByRole('button', { name: /确认导入/ }).click()
+  await expect(dialog).toContainText('已导入 1 条')
+})
+
+test('batch mapping does not restore deleted rows', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '批量导入' }).click()
+  const dialog = page.locator('.demand-import-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.locator('.source-paste textarea').fill('填报人\t需求标题\t需求说明\t需求类别\n张三\t保留行\t说明一\t设备\n李四\t删除行\t说明二\t安全')
+  await dialog.getByRole('button', { name: '解析粘贴内容' }).click()
+  const rows = dialog.locator('.entry-preview-table .el-table__row')
+  await expect(rows).toHaveCount(2)
+  await expect(dialog.locator('.preview-summary')).toContainText('2 行，已选 2 行')
+  const previews = calls.filter((item) => item.type === 'previewEntries').length
+  await rows.nth(1).getByRole('button', { name: '删除' }).click()
+  await expect(rows).toHaveCount(1)
+  await dialog.locator('.import-map .el-collapse-item__header').click()
+  await expect(dialog.getByRole('button', { name: '应用映射并重新预览' })).toBeEnabled()
+  await dialog.getByRole('button', { name: '应用映射并重新预览' }).click()
+  await expect.poll(() => calls.filter((item) => item.type === 'previewEntries').length).toBeGreaterThan(previews)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.nth(0)).toContainText('保留行')
+})
+
+test('handler without collection manage cannot enter or batch import', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'handlerOnly')
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.locator('.form-heading')).toHaveText('信息化需求征集')
+  await expect(page.getByRole('button', { name: '录入' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '批量导入' })).toHaveCount(0)
 })
 
 test('assigned admin uses document management and no role grant', async ({ page }) => {

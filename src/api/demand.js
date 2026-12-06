@@ -6,6 +6,19 @@ export const formInfo = (key, config) => request.get(`/demand-api/forms/${encode
 export const listRequests = (params) => request.get('/demand-api/requests', { params })
 export const requestSummary = (params) => request.get('/demand-api/requests/summary', { params })
 export const requestDetail = (id) => request.get(`/demand-api/requests/${id}`)
+export const entrySchema = (key) =>
+  request.get(`/demand-api/forms/${encodeURIComponent(key)}/entry/schema`)
+export const entryUsers = (key, keyword = '') =>
+  request.get(`/demand-api/forms/${encodeURIComponent(key)}/entry/users`, { params: { keyword } })
+export const entryTemplate = (key) =>
+  request.get(`/demand-api/forms/${encodeURIComponent(key)}/entry/template`, {
+    responseType: 'blob',
+    silent: true
+  })
+export const previewEntries = (key, rows) =>
+  request.post(`/demand-api/forms/${encodeURIComponent(key)}/entry/preview`, { rows })
+export const createEntry = (key, data, config) =>
+  request.post(`/demand-api/forms/${encodeURIComponent(key)}/entry`, data, config)
 export const lookup = (data) => request.post('/demand-api/lookup', data, { skipAuthentication: true })
 export const assign = (id, data, config) => request.post(`/demand-api/requests/${id}/assign`, data, config)
 export const outcome = (id, data, config) => request.post(`/demand-api/requests/${id}/outcome`, data, config)

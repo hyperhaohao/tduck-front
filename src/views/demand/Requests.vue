@@ -55,7 +55,11 @@
           unlink-panels
         /><el-button type="primary" icon="el-icon-search" @click="search">查询</el-button
         ><el-button @click="reset">重置</el-button
-        ><el-button v-if="!approval" icon="el-icon-download" :loading="exporting" @click="exportExcel">导出 Excel</el-button>
+        ><el-button v-if="!approval" icon="el-icon-download" :loading="exporting" @click="exportExcel">导出 Excel</el-button
+        ><template v-if="selectedFormManage && !approval"
+          ><el-button icon="el-icon-plus" @click="openEntry">录入</el-button
+          ><el-button icon="el-icon-upload2" @click="openImport">批量导入</el-button></template
+        >
       </div>
       <div v-if="batchEnabled && selectedRows.length" class="demand-batch-bar">
         <span class="demand-muted">已选 {{ selectedRows.length }} 条</span>
@@ -256,6 +260,8 @@
         >
       </el-dialog>
     </template>
+    <demand-entry-dialog ref="entry" @created="afterUpdate" @view="openEntryDetail" />
+    <demand-import-dialog ref="importDialog" @imported="afterImport" />
     <demand-detail ref="detail" @updated="afterUpdate" @read="readRow" />
   </section>
 </template>
@@ -279,6 +285,8 @@ import {
   demandState
 } from '@/utils/demand'
 import DemandDetail from './components/DemandDetail'
+import DemandEntryDialog from './components/DemandEntryDialog'
+import DemandImportDialog from './components/DemandImportDialog'
 import FormOverview from './components/FormOverview'
 import exportMixin from './exportMixin'
 const DEFAULT_COLUMNS = [
@@ -293,7 +301,7 @@ const DEFAULT_COLUMNS = [
 const defaultColumns = () => DEFAULT_COLUMNS.map((item) => ({ ...item }))
 export default {
   name: 'DemandRequests',
-  components: { DemandDetail, FormOverview },
+  components: { DemandDetail, DemandEntryDialog, DemandImportDialog, FormOverview },
   mixins: [exportMixin],
   data() {
     return {
@@ -561,6 +569,21 @@ export default {
     },
     open(row) {
       this.$refs.detail.open(row.id)
+    },
+    openEntry() {
+      if (!this.selectedFormKey || !this.selectedFormManage) return
+      this.$refs.entry.open(this.selectedFormKey, this.selectedFormName)
+    },
+    openImport() {
+      if (!this.selectedFormKey || !this.selectedFormManage) return
+      this.$refs.importDialog.open(this.selectedFormKey, this.selectedFormName)
+    },
+    openEntryDetail(id) {
+      this.afterUpdate()
+      if (id) this.$refs.detail.open(id)
+    },
+    afterImport() {
+      this.afterUpdate()
     },
     rowClick(row, column) {
       if (column && column.type === 'selection') return

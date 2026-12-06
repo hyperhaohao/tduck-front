@@ -14,7 +14,10 @@
         <h2 class="detail-title">{{ detail.title }}</h2>
         <p class="demand-muted">
           填报者：{{ detail.submitterName }} · {{ date(detail.createTime) }}
-          <el-tag v-if="detail.submittedBy" size="mini" type="info">后台代录</el-tag>
+          <el-tag v-if="detail.submittedBy" size="mini" type="info">管理员录入</el-tag>
+          <span v-if="detail.submittedBy" class="detail-entry-by">
+            录入人：{{ detail.submittedByName || detail.submittedBy }}
+          </span>
         </p>
         <div class="demand-tags">
           <template v-if="detail.collectOnly">
@@ -861,6 +864,10 @@ export default {
   font-size: 21px;
   margin: 0 0 12px;
   overflow-wrap: anywhere;
+}
+.detail-entry-by {
+  margin-left: 6px;
+  color: #909399;
 }
 .original-fields {
   margin: 24px 0;
