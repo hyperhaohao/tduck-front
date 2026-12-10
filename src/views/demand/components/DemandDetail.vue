@@ -244,7 +244,7 @@
             {{
               composerMode === 'note'
                 ? '内部备注仅管理人员可见，不展示给填报者。'
-                : '正式回复为选填，发布后填报者可在「我的需求」查看；公示只要求已发布明确的采纳结果。填报者追问会回到待我处理。'
+                : '正式回复为选填，发布后填报者可在「我的需求」查看。填报者追问会回到待我处理。'
             }}
           </p>
           <el-input
@@ -326,24 +326,47 @@
           />
           <el-alert
             v-if="detail.publication && detail.publication.archived"
-            title="该公示已归档，员工端不再展示；重新发布后恢复。"
+            title="该公示已归档，员工端不再展示；可恢复后重新公开。"
             type="info"
             :closable="false"
           />
+          <el-alert v-if="publicationPublished" :title="publicationPublishedTitle" type="success" :closable="false" />
           <p class="demand-muted">
-            仅发布下列审核内容；不自动公开原始需求、附件和内部备注。摘要按采纳/完成说明预填，正文优先使用最近一次正式回复，没有正式回复时使用采纳/完成说明；公示前必须已有明确采纳结果，可修改后再发布。
+            发布后，所有可查看该收集单的登录人员都能在「需求公示」中打开这张工单；内部备注、草稿与操作记录不会公开。未处理完也可以发布。
           </p>
           <el-form label-position="top"
-            ><el-form-item label="公示标题"><el-input v-model="publication.title" maxlength="200" /></el-form-item
-            ><el-form-item label="需求摘要"
-              ><el-input v-model="publication.summary" type="textarea" :rows="3" maxlength="2000" /></el-form-item
-            ><el-form-item label="正式说明与进展"
-              ><el-input v-model="publication.content" type="textarea" :rows="5" maxlength="20000" /></el-form-item
+            ><el-form-item label="公示方式"
+              ><el-radio-group v-model="publication.mode"
+                ><el-radio-button label="FULL">完整工单</el-radio-button
+                ><el-radio-button label="BRIEF">简要公示</el-radio-button></el-radio-group
+              ></el-form-item
+            ><template v-if="publication.mode === 'BRIEF'"
+              ><p class="demand-muted">
+                简要公示默认由 AI 阅读整张工单（含填报内容、回复与审批记录）并开启深度思考后生成，可修改后再发布。
+              </p>
+              <el-form-item label="公示标题"
+                ><el-input v-model="publication.title" maxlength="200" /></el-form-item
+              ><el-form-item label="需求摘要"
+                ><el-input
+                  v-model="publication.summary"
+                  type="textarea"
+                  :rows="3"
+                  maxlength="2000" /></el-form-item
+              ><el-form-item label="正式说明与进展"
+                ><el-input
+                  v-model="publication.content"
+                  type="textarea"
+                  :rows="5"
+                  maxlength="20000" /></el-form-item
+              ><p v-if="briefError" class="demand-muted brief-error">{{ briefError }}</p></template
             ><div class="detail-actions">
               <el-button
-                v-if="publicationPublished"
-                :loading="saving"
-                @click="savePublication(false)"
+                v-if="publication.mode === 'BRIEF'"
+                :loading="generatingBrief"
+                icon="el-icon-magic-stick"
+                @click="generateBrief"
+                >{{ generatingBrief ? 'AI 正在深度思考…' : 'AI 生成简要公示' }}</el-button
+              ><el-button v-if="publicationPublished" :loading="saving" @click="savePublication(false)"
                 >撤回公示</el-button
               ><el-button
                 v-else-if="!detail.publicationSkipped"
@@ -352,13 +375,21 @@
                 >不公示</el-button
               ><el-button type="primary" :loading="saving" @click="savePublication(true)">{{
                 publicationPublished
-                  ? '审核并更新公示'
+                  ? '更新公示'
                   : detail.publicationSkipped
                   ? '重新发布公示'
-                  : '审核并发布公示'
+                  : '发布公示'
               }}</el-button>
-            </div></el-form
-          >
+            </div>
+          </el-form>
+          <div v-if="detail.publication && detail.publication.published" class="detail-actions">
+            <el-button :loading="managingPublication" @click="togglePublicationArchive">{{
+              detail.publication.archived ? '恢复公示' : '归档公示'
+            }}</el-button>
+            <el-button type="danger" plain :loading="managingPublication" @click="removePublication"
+              >删除公示</el-button
+            >
+          </div>
         </section>
       </template>
     </div>
@@ -391,6 +422,9 @@ import {
   markRead,
   publish,
   skipPublication,
+  archivePublication,
+  deletePublication,
+  publicationBrief,
   downloadAttachment,
   decideApproval
 } from '@/api/demand'
@@ -422,7 +456,10 @@ export default {
       blobCache: {},
       downloading: '',
       result: {},
-      publication: {},
+      publication: { mode: 'FULL', title: '', summary: '', content: '', version: 0 },
+      generatingBrief: false,
+      managingPublication: false,
+      briefError: '',
       decisions,
       progresses,
       implementationProgresses,
@@ -486,6 +523,12 @@ export default {
     },
     publicationPublished() {
       return !!(this.detail && this.detail.publication && this.detail.publication.published)
+    },
+    publicationPublishedTitle() {
+      const mode = (this.detail && this.detail.publication && this.detail.publication.mode) || 'FULL'
+      return mode === 'BRIEF'
+        ? '该需求已发布简要公示，可在「需求公示」中查看。'
+        : '该工单已公开，所有可查看该收集单的登录人员可在「需求公示」中打开。'
     },
     feed() {
       return (this.detail.messages || [])
@@ -551,6 +594,18 @@ export default {
       ]
     },
   },
+  watch: {
+    'publication.mode'(value) {
+      if (
+        value === 'BRIEF' &&
+        this.detail &&
+        this.detail.canPublish &&
+        !String(this.publication.content || '').trim() &&
+        !this.generatingBrief
+      )
+        this.generateBrief()
+    }
+  },
   mounted() {
     window.addEventListener('resize', this.resize)
   },
@@ -615,23 +670,16 @@ export default {
           completion: this.detail.completion || '',
           revision: this.detail.revision
         }
-        const latestReply = (this.detail.messages || [])
-          .filter((m) => m.kind === 'REPLY')
-          .sort(
-            (a, b) =>
-              String(a.createTime).localeCompare(String(b.createTime)) ||
-              String(a.id).localeCompare(String(b.id))
-          )
-          .pop()
-        const fallback = this.detail.reason || this.detail.completion || ''
-        const replyText = latestReply ? latestReply.content : ''
         this.publication = {
+          mode: 'FULL',
           title: this.detail.title,
-          summary: (fallback || replyText).slice(0, 2000),
-          content: (replyText || fallback).slice(0, 20000),
+          summary: '',
+          content: '',
           version: 0,
           ...(this.detail.publication || {})
         }
+        this.briefError = ''
+        this.generatingBrief = false
         const draft = this.detail.messages.find((m) => m.kind === 'DRAFT')
         this.replyText = draft ? draft.content : ''
         if (this.detail.canAssign)
@@ -719,20 +767,107 @@ export default {
       }, '追问已提交')
     },
     async savePublication(published) {
-      if (published && (!this.detail.decision || this.detail.decision === 'PENDING'))
-        return this.$message.warning('请先发布明确的采纳结果，再公示')
-      if (
-        published &&
-        (!this.publication.title.trim() || !this.publication.summary.trim() || !this.publication.content.trim())
+      const mode = this.publication.mode === 'BRIEF' ? 'BRIEF' : 'FULL'
+      if (published && mode === 'BRIEF' && !String(this.publication.content || '').trim())
+        return this.$message.warning('请填写简要公示正文')
+      await this.$confirm(
+        published
+          ? mode === 'BRIEF'
+            ? '确认发布简要公示？'
+            : '确认公开这张工单？公开后所有可查看该收集单的登录人员都能打开。'
+          : '确认撤回这条公示？',
+        '公示确认',
+        { type: 'warning' }
       )
-        return this.$message.warning('请填写完整公示内容')
-      await this.$confirm(published ? '确认已审核公示内容并向内部人员发布？' : '确认撤回这条公示？', '公示确认', {
-        type: 'warning'
-      })
       return this.run(
-        () => publish(this.id, { ...this.publication, published }),
+        () =>
+          publish(this.id, {
+            mode,
+            title: mode === 'BRIEF' ? this.publication.title : '',
+            summary: mode === 'BRIEF' ? this.publication.summary : '',
+            content: mode === 'BRIEF' ? this.publication.content : '',
+            version: this.publication.version || 0,
+            published
+          }),
         published ? '公示已发布' : '公示已撤回'
       )
+    },
+    async generateBrief() {
+      if (!this.detail || this.generatingBrief) return
+      this.generatingBrief = true
+      this.briefError = ''
+      let content = ''
+      try {
+        await publicationBrief(this.id, {
+          onEvent: (event) => {
+            if (event.type === 'error') throw new Error(event.message || 'AI 生成失败')
+            if (event.type === 'content') content += event.delta || ''
+          }
+        })
+        const parsed = this.parseBrief(content)
+        if (!content.trim()) throw new Error('AI 未返回内容，可手动填写')
+        this.publication.title = parsed.title || this.publication.title
+        this.publication.summary = parsed.summary || this.publication.summary
+        this.publication.content = parsed.content || content
+        this.$message.success('已生成简要公示，可修改后发布')
+      } catch (e) {
+        this.briefError = e.message || 'AI 服务未配置或生成失败，可手动填写简要公示内容'
+        this.$message.warning(this.briefError)
+      } finally {
+        this.generatingBrief = false
+      }
+    },
+    parseBrief(raw) {
+      const text = String(raw || '')
+        .replace(/```json|```/g, '')
+        .trim()
+      try {
+        const parsed = JSON.parse(text)
+        return parsed && typeof parsed === 'object' ? parsed : {}
+      } catch (e) {
+        return {}
+      }
+    },
+    async togglePublicationArchive() {
+      const publication = this.detail && this.detail.publication
+      if (!publication) return
+      const archived = !publication.archived
+      await this.$confirm(
+        archived
+          ? '归档后员工端不再展示该公示，可在「显示已归档」中恢复。'
+          : '恢复后员工端将重新展示该公示。',
+        archived ? '归档公示' : '恢复公示',
+        { type: 'warning' }
+      )
+      this.managingPublication = true
+      try {
+        await archivePublication(publication.id, { archived, version: publication.version })
+        this.$message.success(archived ? '公示已归档' : '公示已恢复')
+        await this.reload()
+        this.$emit('updated')
+        this.notify()
+      } finally {
+        this.managingPublication = false
+      }
+    },
+    async removePublication() {
+      const publication = this.detail && this.detail.publication
+      if (!publication) return
+      await this.$confirm(
+        `确认删除公示「${this.detail.title}」？删除后不可恢复，需求保留并可重新发布。`,
+        '删除公示',
+        { type: 'warning', confirmButtonText: '删除' }
+      )
+      this.managingPublication = true
+      try {
+        await deletePublication(publication.id, { version: publication.version })
+        this.$message.success('公示已删除')
+        await this.reload()
+        this.$emit('updated')
+        this.notify()
+      } finally {
+        this.managingPublication = false
+      }
     },
     async skipAction() {
       await this.$confirm('确认将这条需求标记为不公示？之后可由单据管理员重新发布。', '不公示', {
@@ -990,6 +1125,9 @@ export default {
 }
 .followup-waiting {
   margin-top: 12px;
+}
+.brief-error {
+  color: #e6a23c;
 }
 .detail-feed {
   margin-bottom: 8px;

@@ -1,4 +1,6 @@
 import request from './index'
+import { readSseStream } from '@/utils/sseStream'
+import { getToken } from '@/utils/auth'
 
 export const capabilities = () => request.get('/demand-api/capabilities')
 export const listForms = () => request.get('/demand-api/forms')
@@ -27,6 +29,35 @@ export const followUp = (id, data, config) => request.post(`/demand-api/requests
 export const deleteRequest = (id, data, config) =>
   request.post(`/demand-api/requests/${id}/delete`, data, config)
 export const markRead = (data) => request.post('/demand-api/read', data)
+
+/** 用整张工单生成简要公示；服务端开启深度思考并以 SSE 返回。 */
+export async function publicationBrief(id, { signal, onEvent } = {}) {
+  const base = process.env.VUE_APP_API_ROOT || ''
+  const response = await fetch(`${base}/demand-api/requests/${id}/publication/brief`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      token: getToken()
+    },
+    body: '{}',
+    signal,
+    cache: 'no-store'
+  })
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.includes('text/event-stream')) {
+    let message = 'AI 生成失败，可手动填写简要公示内容'
+    try {
+      const body = await response.json()
+      if (body && body.msg) message = body.msg
+    } catch (e) {
+      // 非 JSON 错误响应，保留默认提示
+    }
+    throw new Error(message)
+  }
+  if (!response.body) throw new Error('当前浏览器不支持流式响应，请升级浏览器')
+  return readSseStream(response.body, onEvent)
+}
 export const publications = (includeArchived) =>
   request.get('/demand-api/publications', { params: { includeArchived: includeArchived ? 1 : 0 } })
 export const publicationDetail = (id) => request.get(`/demand-api/publications/${id}`)
