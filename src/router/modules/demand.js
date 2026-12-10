@@ -24,7 +24,7 @@ export default [
       {
         path: 'publications',
         component: () => import('@/views/demand/Publications'),
-        meta: { requireLogin: true, title: '需求公示' }
+        meta: { requireLogin: true, title: '需求台账' }
       },
       {
         path: 'messages',

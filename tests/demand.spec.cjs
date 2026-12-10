@@ -43,6 +43,7 @@ function capabilityResponse(role, opts = {}) {
     org: false,
     userManage: false,
     permissionApi: true,
+    viewAny: false,
     granted: []
   }
   const roles = {
@@ -53,6 +54,7 @@ function capabilityResponse(role, opts = {}) {
     consoleOnly: { admin: true, documentAccess: true, formManage: false, org: false, userManage: false, global: false, handler: false, manage: false },
     orgOnly: { admin: true, documentAccess: true, formManage: false, org: true, userManage: false, global: false, handler: false, manage: false },
     userManageOnly: { admin: false, documentAccess: false, formManage: false, org: false, userManage: true, global: false, handler: false, manage: false },
+    viewer: { admin: false, documentAccess: false, formManage: false, org: false, userManage: false, global: false, handler: false, manage: false, viewAny: true },
     ordinary: { admin: false, documentAccess: false, formManage: false, org: false, userManage: false, global: false, handler: false, manage: false }
   }
   const capabilities = { ...base, ...(roles[role] || roles.ordinary) }
@@ -232,8 +234,8 @@ async function mockApi(page, role = 'all', opts = {}) {
     }
   }
   calls = []
-  departmentGrants = [{ deptKey: 'D1', name: '技术部', memberCount: 3, canFill: false, canHandle: false, canManage: !opts.noDeptManager }]
-  memberGrants = [{ userId: '30', name: '测试经办人', canFill: !opts.noMemberFill, canHandle: true, canManage: true }]
+  departmentGrants = [{ deptKey: 'D1', name: '技术部', memberCount: 3, canFill: false, canHandle: false, canManage: !opts.noDeptManager, viewScope: 'NONE', viewLeaderOnly: true }]
+  memberGrants = [{ userId: '30', name: '测试经办人', canFill: !opts.noMemberFill, canHandle: true, canManage: true, viewScope: 'NONE' }]
   permissionUsers = (opts.permissionUsers || []).map((user) => ({ ...user, capabilities: [...(user.capabilities || [])] }))
   departments = departmentSeed.map(item => ({ ...item }))
   departmentRoster = departmentRosterSeed.map(item => ({ ...item }))
@@ -671,7 +673,7 @@ async function mockApi(page, role = 'all', opts = {}) {
         ? [{ ...all[0], total: 1, unread: 0, pending: 1, collectOnly: false, approvalStatus: 'PENDING', approvalMode: options.approvalMode || 'DIRECT', approvalStep: options.approvalStep || 1, approvalDeptName: options.approvalDeptName || '技术部', approvalApprovers: options.approvalApprovers || ['人员20'] }]
         : scope === 'handled' ? [handled] : scope === 'table' && role === 'handlerOnly' ? [] : scope === 'pending' ? [pending] : role === 'assigned' ? [all[0]] : all
     }
-    else if (api === '/demand-api/requests/demand-1') data = detail
+    else if (api === '/demand-api/requests/demand-1') data = role === 'viewer' ? { ...detail, canViewTable: false, canHandle: false, canAssign: false, canPublish: false, canManage: false, publication: null } : detail
     else if (/^\/demand-api\/requests\/demand-entry-/.test(api)) data = { ...detail, id: api.split('/').pop(), requestNo: 'REQ-20261205-ENTRY', submittedBy: '30', submittedByName: '测试经办人' }
     else if (api === '/demand-api/admin/forms/A/members') data = memberGrants
     else if (api === '/demand-api/admin/departments') data = departments
@@ -880,6 +882,46 @@ test('ordinary user has no publication archive or delete actions', async ({ page
   await expect(drawer.getByRole('button', { name: '删除公示' })).toHaveCount(0)
   await expect(page.locator('.publication-manage')).toHaveCount(0)
 })
+test('ledger hides all requirements tab without a view grant', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await login(page); await mockApi(page, 'ordinary'); await page.goto('/demand/publications')
+  await expect(page.getByRole('heading', { name: '需求台账' })).toBeVisible()
+  await expect(page.locator('.el-tabs__item.is-active')).toHaveText('已公示')
+  await expect(page.locator('.el-tabs__item').filter({ hasText: '全部需求' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '进入信息化需求征集' })).toBeVisible()
+})
+test('ledger lists all requirements read-only with a view grant', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await login(page); await mockApi(page, 'viewer'); await page.goto('/demand/publications')
+  await page.locator('.el-tabs__item').filter({ hasText: '全部需求' }).click()
+  await expect(page.locator('.demand-list-desktop .request-title').filter({ hasText: '优化设备维护记录查询' }).first()).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '部门' })).toBeVisible()
+  await page.locator('.demand-list-desktop .el-table__row').filter({ hasText: '优化设备维护记录查询' }).first().click()
+  const drawer = page.locator('.demand-detail-drawer:visible')
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByRole('button', { name: '发布回复' })).toHaveCount(0)
+  await expect(drawer.getByRole('button', { name: '保存分派' })).toHaveCount(0)
+  await noOverflow(page)
+})
+test('member drawer saves view scope and leader-only flag', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await login(page); await mockApi(page); await page.goto('/demand/admin')
+  await page.getByRole('button', { name: '成员权限' }).first().click()
+  const drawer = page.locator('.demand-detail-drawer')
+  const memberRow = drawer.locator('.member-grant-table .el-table__row').filter({ hasText: '测试经办人' }).first()
+  await memberRow.locator('.member-view-select').click()
+  await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '本部门' }).first().click()
+  await memberRow.getByRole('button', { name: '保存' }).click()
+  const memberCall = calls.filter(call => call.type === 'member').pop()
+  expect(memberCall.body.viewScope).toBe('DEPT')
+  const deptRow = drawer.locator('.member-grant-table .el-table__row').filter({ hasText: '技术部' }).first()
+  await expect(deptRow.getByText('仅主管', { exact: true })).toBeVisible()
+  await deptRow.getByRole('button', { name: '保存' }).click()
+  const deptCall = calls.filter(call => call.type === 'departmentMember').pop()
+  expect(deptCall.body.viewScope).toBe('NONE')
+  expect(deptCall.body.viewLeaderOnly).toBe(true)
+  await noOverflow(page)
+})
 test('wide tables cap the demand title column', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 }); await login(page); await mockApi(page)
   const measure = () => page.locator('.demand-list-desktop').first().evaluate((el) => {
@@ -894,7 +936,8 @@ test('wide tables cap the demand title column', async ({ page }) => {
   size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
   await page.goto('/demand/admin'); await page.getByText('需求总表与公示审核', { exact: true }).click(); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
-  size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
+  await expect.poll(async () => (await measure()).title, { timeout: 5000 }).toBeLessThanOrEqual(380)
+  size = await measure(); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
 })
 test('pending toolbar does not overlap and tables show submit/reply times', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
@@ -1164,7 +1207,7 @@ test('desktop export downloads filtered xlsx for pending, publications and admin
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await page.getByPlaceholder('搜索公示标题或摘要').fill('设备')
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-30'] })
-  file = await download('导出 Excel'); expect(file.suggestedFilename()).toMatch(/^需求公示-\d{8}-\d{4}\.xlsx$/)
+  file = await download('导出 Excel'); expect(file.suggestedFilename()).toMatch(/^需求台账-\d{8}-\d{4}\.xlsx$/)
   expect(urls[urls.length - 1]).toContain('/export/publications'); expect(urls[urls.length - 1]).toContain('formKey=A'); expect(urls[urls.length - 1]).toContain('keyword=设备')
   await page.goto('/demand/admin'); await page.getByText('需求总表与公示审核', { exact: true }).click()
   await page.getByRole('button', { name: '进入信息化需求征集' }).click()

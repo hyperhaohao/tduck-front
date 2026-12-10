@@ -100,7 +100,7 @@
             ></el-menu-item>
             <el-menu-item v-if="logged" index="/demand/publications"
               ><i class="el-icon-bell" /><span slot="title"
-                >需求公示
+                >需求台账
                 <el-badge
                   :value="counts.publicationUnread"
                   :max="99"

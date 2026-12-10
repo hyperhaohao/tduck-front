@@ -2,120 +2,299 @@
   <section class="demand-page" v-loading="loading">
     <div class="demand-title-row">
       <div>
-        <h1>需求公示</h1>
+        <h1>需求台账</h1>
         <p class="demand-subtitle">
           {{
-            selectedFormKey
-              ? '该收集单下已审核发布的需求摘要、采纳结果与正式进展。'
-              : '按收集单分类查看已审核发布的需求摘要、采纳结果与正式进展。'
+            tab === 'requirements'
+              ? '按授权查看本部门或全部需求；台账只读，处理仍在待我处理与单据管理中进行。'
+              : selectedFormKey
+                ? '该收集单下已审核发布的需求摘要、采纳结果与正式进展。'
+                : '按收集单分类查看已审核发布的需求摘要、采纳结果与正式进展。'
           }}
         </p>
       </div>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <template v-if="!selectedFormKey">
-      <div class="demand-toolbar">
-        <el-input v-model="formKeyword" placeholder="搜索收集单" clearable prefix-icon="el-icon-search" /><el-switch
-          v-if="canManageAny"
-          v-model="showArchived"
-          active-text="显示已归档"
+    <el-tabs v-model="tab" class="ledger-tabs">
+      <el-tab-pane label="已公示" name="publications">
+        <template v-if="!selectedFormKey">
+          <div class="demand-toolbar">
+            <el-input
+              v-model="formKeyword"
+              placeholder="搜索收集单"
+              clearable
+              prefix-icon="el-icon-search"
+            /><el-switch v-if="canManageAny" v-model="showArchived" active-text="显示已归档" />
+          </div>
+          <form-overview
+            :items="filteredForms"
+            :loading="loading"
+            action-text="查看公示"
+            total-label="公示"
+            empty-text="暂无已发布公示"
+            @select="selectForm"
+          />
+        </template>
+        <template v-else>
+          <el-button class="demand-back" type="text" icon="el-icon-back" @click="backToForms"
+            >全部收集单</el-button
+          >
+          <h2 class="form-heading">{{ selectedFormName }}</h2>
+          <div class="demand-toolbar">
+            <el-input
+              v-model="keyword"
+              placeholder="搜索公示标题或摘要"
+              clearable
+              prefix-icon="el-icon-search"
+            /><el-date-picker
+              v-model="submitRange"
+              type="daterange"
+              value-format="yyyy-MM-dd"
+              range-separator="至"
+              start-placeholder="提报开始"
+              end-placeholder="提报结束"
+              unlink-panels
+            /><el-button icon="el-icon-download" :loading="exporting" @click="exportExcel"
+              >导出 Excel</el-button
+            >
+          </div>
+          <div v-if="selectedCanManage" class="publication-manage">
+            <el-switch v-model="showArchived" active-text="显示已归档" />
+            <el-button size="small" :loading="managing" @click="archiveSelected">归档本收集单</el-button>
+            <el-button size="small" type="danger" plain :loading="managing" @click="deleteSelected"
+              >删除本收集单</el-button
+            >
+          </div>
+          <el-table
+            class="demand-list-desktop demand-table-compact"
+            :data="filtered"
+            empty-text="暂无已发布公示"
+            @row-click="open"
+          >
+            <el-table-column label="需求" :width="roomy ? 360 : null" min-width="140"
+              ><template slot-scope="s"
+                ><div class="request-title" :title="s.row.title">
+                  {{ s.row.title }} <el-tag v-if="s.row.unread" type="danger" size="mini">未读</el-tag>
+                  <el-tag v-if="s.row.archived" type="info" size="mini">已归档</el-tag>
+                </div>
+                <small class="demand-muted request-meta" :title="meta(s.row)">{{ meta(s.row) }}</small></template
+              ></el-table-column
+            ><el-table-column
+              prop="submitterName"
+              label="填报者"
+              width="72"
+              class-name="nowrap-cell"
+            /><el-table-column
+              prop="handlerName"
+              label="经办人"
+              width="82"
+              class-name="nowrap-cell"
+            /><el-table-column label="采纳结果" width="76"
+              ><template slot-scope="s"
+                ><el-tag size="small">{{ decisions[s.row.decision] }}</el-tag></template
+              ></el-table-column
+            ><el-table-column label="实施进度" width="72"
+              ><template slot-scope="s">{{ progresses[s.row.progress] }}</template></el-table-column
+            ><el-table-column label="提报时间" width="116"
+              ><template slot-scope="s">{{ date(s.row.createTime) }}</template></el-table-column
+            ><el-table-column label="回复时间" width="116"
+              ><template slot-scope="s">{{ date(s.row.updateTime) }}</template></el-table-column
+            ><el-table-column v-if="wide" label="操作" width="64"
+              ><template slot-scope="s"
+                ><el-button type="text" @click.stop="open(s.row)">查看公示</el-button></template
+              ></el-table-column
+            ><el-table-column v-if="roomy" />
+          </el-table>
+          <div class="demand-list-mobile">
+            <article
+              v-for="row in filtered"
+              :key="row.id"
+              class="demand-card demand-card-compact demand-card-clickable"
+              @click="open(row)"
+            >
+              <div class="demand-card-body">
+                <div class="demand-card-title-row">
+                  <h3 class="demand-card-title">{{ row.title }}</h3>
+                  <el-tag v-if="row.unread" type="danger" size="mini">未读</el-tag>
+                  <el-tag v-if="row.archived" type="info" size="mini">已归档</el-tag>
+                </div>
+                <p class="demand-card-kicker">{{ row.requestNo }}</p>
+                <p class="demand-card-desc">{{ row.summary }}</p>
+                <p class="demand-card-line">{{ row.submitterName }} · {{ row.handlerName || '待分派' }}</p>
+                <p class="demand-card-time">
+                  提报 {{ date(row.createTime) }} · 回复 {{ date(row.updateTime) }}
+                </p>
+                <div class="demand-tags demand-card-tags">
+                  <el-tag size="small">{{ decisions[row.decision] }}</el-tag
+                  ><el-tag v-if="row.progress !== 'NONE'" type="info" size="small">{{
+                    progresses[row.progress]
+                  }}</el-tag>
+                </div>
+              </div>
+              <div class="demand-card-actions">
+                <div class="demand-card-actions-main">
+                  <el-button size="mini" class="demand-card-action is-primary" @click.stop="open(row)"
+                    >查看公示</el-button
+                  >
+                </div>
+              </div>
+            </article>
+            <el-empty v-if="!loading && !filtered.length" description="暂无已发布公示" />
+          </div>
+        </template>
+      </el-tab-pane>
+      <el-tab-pane v-if="viewAny" label="全部需求" name="requirements">
+        <div class="demand-toolbar ledger-toolbar">
+          <el-select
+            v-model="reqFormKey"
+            placeholder="全部收集单"
+            clearable
+            filterable
+            class="ledger-form-select"
+            @change="searchRequirements"
+            ><el-option
+              v-for="form in reqForms"
+              :key="form.formKey"
+              :label="plain(form.formName)"
+              :value="form.formKey"
+          /></el-select>
+          <el-radio-group v-model="reqStatus" size="small" @change="searchRequirements"
+            ><el-radio-button label="all">全部</el-radio-button
+            ><el-radio-button label="open">未完结</el-radio-button
+            ><el-radio-button label="closed">已完结</el-radio-button></el-radio-group
+          >
+          <el-input
+            v-model="reqKeyword"
+            placeholder="搜索需求"
+            clearable
+            prefix-icon="el-icon-search"
+            class="ledger-keyword"
+            @keyup.enter.native="searchRequirements"
+          /><el-button @click="searchRequirements">查询</el-button
+          ><el-button icon="el-icon-download" :loading="reqExporting" @click="exportRequirements"
+            >导出</el-button
+          >
+        </div>
+        <el-table
+          v-loading="reqLoading"
+          class="demand-list-desktop demand-table-compact"
+          :data="reqRows"
+          empty-text="暂无需求"
+          @row-click="openRequirement"
+        >
+          <el-table-column label="需求" :width="roomy ? 340 : null" min-width="150"
+            ><template slot-scope="s"
+              ><div class="request-title" :title="s.row.title">
+                {{ s.row.title }}
+                <template v-if="s.row.collectOnly"
+                  ><el-tag type="info" size="mini">只收集</el-tag></template
+                >
+                <template v-else
+                  ><el-tag v-if="s.row.approvalStatus === 'PENDING'" type="warning" size="mini"
+                    >待审批</el-tag
+                  ><el-tag v-else-if="s.row.approvalStatus === 'REJECTED'" type="danger" size="mini"
+                    >已驳回</el-tag
+                  ><el-tag v-else-if="s.row.publicationPublished" type="success" size="mini"
+                    >已公示</el-tag
+                  ><el-tag v-else-if="s.row.publicationArchived" type="info" size="mini"
+                    >已归档</el-tag
+                  ><el-tag v-else-if="s.row.publicationSkipped" type="info" size="mini"
+                    >不公示</el-tag
+                  ><el-tag
+                    v-else-if="s.row.decision !== 'REJECTED' && s.row.progress !== 'COMPLETED'"
+                    type="warning"
+                    size="mini"
+                    >待公示</el-tag
+                  ><el-tag v-if="s.row.followupPending" type="warning" size="mini">追问</el-tag></template
+                >
+              </div>
+              <small class="demand-muted request-meta">{{ s.row.requestNo }}</small></template
+            ></el-table-column
+          >
+          <el-table-column label="收集单" min-width="120" show-overflow-tooltip
+            ><template slot-scope="s">{{ plain(s.row.formName) }}</template></el-table-column
+          ><el-table-column
+            prop="submitterName"
+            label="填报者"
+            width="82"
+            class-name="nowrap-cell"
+          /><el-table-column
+            prop="departmentText"
+            label="部门"
+            min-width="110"
+            show-overflow-tooltip
+          /><el-table-column
+            prop="handlerName"
+            label="经办人"
+            width="82"
+            class-name="nowrap-cell"
+          /><el-table-column label="采纳结果" width="76"
+            ><template slot-scope="s">{{
+              s.row.collectOnly
+                ? '只收集'
+                : s.row.approvalStatus === 'REJECTED'
+                  ? '已驳回'
+                  : decisions[s.row.decision]
+            }}</template></el-table-column
+          ><el-table-column label="实施进度" width="72"
+            ><template slot-scope="s">{{
+              s.row.collectOnly ? '—' : progresses[s.row.progress]
+            }}</template></el-table-column
+          ><el-table-column label="提报时间" width="116"
+            ><template slot-scope="s">{{ date(s.row.createTime) }}</template></el-table-column
+          ><el-table-column label="回复时间" width="116"
+            ><template slot-scope="s">{{ date(s.row.replyTime) }}</template></el-table-column
+          ><el-table-column v-if="roomy" />
+        </el-table>
+        <div class="demand-list-mobile">
+          <article
+            v-for="row in reqRows"
+            :key="row.id"
+            class="demand-card demand-card-compact demand-card-clickable"
+            @click="openRequirement(row)"
+          >
+            <div class="demand-card-body">
+              <div class="demand-card-title-row">
+                <h3 class="demand-card-title">{{ row.title }}</h3>
+                <el-tag v-if="row.approvalStatus === 'REJECTED'" type="danger" size="mini">已驳回</el-tag>
+                <el-tag v-else-if="row.publicationPublished" type="success" size="mini">已公示</el-tag>
+              </div>
+              <p class="demand-card-kicker">{{ row.requestNo }}</p>
+              <p class="demand-card-line">{{ plain(row.formName) }} · {{ row.submitterName }}</p>
+              <p class="demand-card-line">{{ row.departmentText || '—' }} · {{ row.handlerName || '待分派' }}</p>
+              <p class="demand-card-time">提报 {{ date(row.createTime) }}</p>
+              <div class="demand-tags demand-card-tags">
+                <el-tag size="small">{{
+                  row.collectOnly
+                    ? '只收集'
+                    : row.approvalStatus === 'REJECTED'
+                      ? '已驳回'
+                      : decisions[row.decision]
+                }}</el-tag>
+              </div>
+            </div>
+            <div class="demand-card-actions">
+              <div class="demand-card-actions-main">
+                <el-button size="mini" class="demand-card-action is-primary" @click.stop="openRequirement(row)"
+                  >查看需求</el-button
+                >
+              </div>
+            </div>
+          </article>
+          <el-empty v-if="!reqLoading && !reqRows.length" description="暂无需求" />
+        </div>
+        <el-pagination
+          v-if="reqTotal > reqSize"
+          class="ledger-pagination"
+          background
+          layout="prev, pager, next"
+          :current-page="reqPage"
+          :page-size="reqSize"
+          :total="reqTotal"
+          @current-change="changeReqPage"
         />
-      </div>
-      <form-overview
-        :items="filteredForms"
-        :loading="loading"
-        action-text="查看公示"
-        total-label="公示"
-        empty-text="暂无已发布公示"
-        @select="selectForm"
-      />
-    </template>
-    <template v-else>
-      <el-button class="demand-back" type="text" icon="el-icon-back" @click="backToForms"
-        >全部收集单</el-button
-      >
-      <h2 class="form-heading">{{ selectedFormName }}</h2>
-      <div class="demand-toolbar">
-        <el-input v-model="keyword" placeholder="搜索公示标题或摘要" clearable prefix-icon="el-icon-search" /><el-date-picker
-          v-model="submitRange"
-          type="daterange"
-          value-format="yyyy-MM-dd"
-          range-separator="至"
-          start-placeholder="提报开始"
-          end-placeholder="提报结束"
-          unlink-panels
-        /><el-button icon="el-icon-download" :loading="exporting" @click="exportExcel">导出 Excel</el-button>
-      </div>
-      <div v-if="selectedCanManage" class="publication-manage">
-        <el-switch v-model="showArchived" active-text="显示已归档" />
-        <el-button size="small" :loading="managing" @click="archiveSelected">归档本收集单</el-button>
-        <el-button size="small" type="danger" plain :loading="managing" @click="deleteSelected"
-          >删除本收集单</el-button
-        >
-      </div>
-      <el-table class="demand-list-desktop demand-table-compact" :data="filtered" empty-text="暂无已发布公示" @row-click="open">
-        <el-table-column label="需求" :width="roomy ? 360 : null" min-width="140"
-          ><template slot-scope="s"
-            ><div class="request-title" :title="s.row.title">
-              {{ s.row.title }} <el-tag v-if="s.row.unread" type="danger" size="mini">未读</el-tag>
-              <el-tag v-if="s.row.archived" type="info" size="mini">已归档</el-tag>
-            </div>
-            <small class="demand-muted request-meta" :title="meta(s.row)">{{ meta(s.row) }}</small></template
-          ></el-table-column
-        ><el-table-column prop="submitterName" label="填报者" width="72" class-name="nowrap-cell" /><el-table-column
-          prop="handlerName"
-          label="经办人"
-          width="82"
-          class-name="nowrap-cell"
-        /><el-table-column label="采纳结果" width="76"
-          ><template slot-scope="s"
-            ><el-tag size="small">{{ decisions[s.row.decision] }}</el-tag></template
-          ></el-table-column
-        ><el-table-column label="实施进度" width="72"
-          ><template slot-scope="s">{{ progresses[s.row.progress] }}</template></el-table-column
-        ><el-table-column label="提报时间" width="116"
-          ><template slot-scope="s">{{ date(s.row.createTime) }}</template></el-table-column
-        ><el-table-column label="回复时间" width="116"
-          ><template slot-scope="s">{{ date(s.row.updateTime) }}</template></el-table-column
-        ><el-table-column v-if="wide" label="操作" width="64"
-          ><template slot-scope="s"
-            ><el-button type="text" @click.stop="open(s.row)">查看公示</el-button></template
-          ></el-table-column
-        ><el-table-column v-if="roomy" />
-      </el-table>
-      <div class="demand-list-mobile">
-        <article
-          v-for="row in filtered"
-          :key="row.id"
-          class="demand-card demand-card-compact demand-card-clickable"
-          @click="open(row)"
-        >
-          <div class="demand-card-body">
-            <div class="demand-card-title-row">
-              <h3 class="demand-card-title">{{ row.title }}</h3>
-              <el-tag v-if="row.unread" type="danger" size="mini">未读</el-tag>
-              <el-tag v-if="row.archived" type="info" size="mini">已归档</el-tag>
-            </div>
-            <p class="demand-card-kicker">{{ row.requestNo }}</p>
-            <p class="demand-card-desc">{{ row.summary }}</p>
-            <p class="demand-card-line">{{ row.submitterName }} · {{ row.handlerName || '待分派' }}</p>
-            <p class="demand-card-time">提报 {{ date(row.createTime) }} · 回复 {{ date(row.updateTime) }}</p>
-            <div class="demand-tags demand-card-tags">
-              <el-tag size="small">{{ decisions[row.decision] }}</el-tag
-              ><el-tag v-if="row.progress !== 'NONE'" type="info" size="small">{{ progresses[row.progress] }}</el-tag>
-            </div>
-          </div>
-          <div class="demand-card-actions">
-            <div class="demand-card-actions-main">
-              <el-button size="mini" class="demand-card-action is-primary" @click.stop="open(row)"
-                >查看公示</el-button
-              >
-            </div>
-          </div>
-        </article>
-        <el-empty v-if="!loading && !filtered.length" description="暂无已发布公示" />
-      </div>
-    </template>
+      </el-tab-pane>
+    </el-tabs>
     <el-drawer
       :visible.sync="visible"
       title="公示详情"
@@ -142,6 +321,7 @@
         </div>
       </div></el-drawer
     >
+    <demand-detail ref="reqDetail" @updated="loadRequirements" @read="loadRequirements" />
   </section>
 </template>
 <script>
@@ -151,17 +331,22 @@ import {
   markRead,
   exportPublications,
   archivePublication,
-  deletePublication
+  deletePublication,
+  listRequests,
+  requestSummary,
+  exportRequests
 } from '@/api/demand'
-import { decisions, progresses } from '@/utils/demand'
+import { decisions, progresses, demandState, refreshDemand } from '@/utils/demand'
 import FormOverview from './components/FormOverview'
+import DemandDetail from './components/DemandDetail'
 import exportMixin from './exportMixin'
 export default {
   name: 'DemandPublications',
-  components: { FormOverview },
+  components: { FormOverview, DemandDetail },
   mixins: [exportMixin],
   data() {
     return {
+      tab: 'publications',
       rows: [],
       keyword: '',
       submitRange: [],
@@ -178,10 +363,23 @@ export default {
       decisions,
       progresses,
       selectedFormKey: '',
-      selectedFormName: ''
+      selectedFormName: '',
+      reqRows: [],
+      reqTotal: 0,
+      reqPage: 1,
+      reqSize: 20,
+      reqLoading: false,
+      reqKeyword: '',
+      reqStatus: 'all',
+      reqFormKey: '',
+      reqForms: [],
+      reqExporting: false
     }
   },
   computed: {
+    viewAny() {
+      return !!demandState.viewAny
+    },
     canManageAny() {
       return this.rows.some((row) => row.canManage)
     },
@@ -203,7 +401,8 @@ export default {
           }
           group.total += 1
           if (row.unread) group.unread += 1
-          if (row.updateTime && String(row.updateTime) > String(group.lastUpdate)) group.lastUpdate = row.updateTime
+          if (row.updateTime && String(row.updateTime) > String(group.lastUpdate))
+            group.lastUpdate = row.updateTime
           groups.set(key, group)
         })
       return Array.from(groups.values()).sort((a, b) =>
@@ -230,7 +429,17 @@ export default {
       })
     }
   },
+  watch: {
+    tab(value) {
+      if (value === 'requirements') this.loadRequirements()
+    }
+  },
   async created() {
+    try {
+      await refreshDemand()
+    } catch (e) {
+      /* 能力接口不可用时按无查看授权展示已公示 */
+    }
     await this.load()
     window.addEventListener('resize', this.resize)
     if (this.$route.query.id) {
@@ -259,6 +468,60 @@ export default {
       } finally {
         this.loading = false
       }
+    },
+    async loadRequirements() {
+      if (!this.viewAny) return
+      this.reqLoading = true
+      this.error = ''
+      try {
+        const [summary, page] = await Promise.all([
+          requestSummary({ scope: 'managed' }),
+          listRequests({
+            scope: 'managed',
+            status: this.reqStatus,
+            keyword: this.reqKeyword,
+            formKey: this.reqFormKey,
+            page: this.reqPage,
+            size: this.reqSize
+          })
+        ])
+        this.reqForms = summary.data || []
+        this.reqRows = (page.data && page.data.rows) || []
+        this.reqTotal = (page.data && page.data.total) || 0
+      } catch (e) {
+        this.error = e.msg || '需求台账加载失败，请重试。'
+        this.reqRows = []
+        this.reqTotal = 0
+      } finally {
+        this.reqLoading = false
+      }
+    },
+    searchRequirements() {
+      this.reqPage = 1
+      this.loadRequirements()
+    },
+    changeReqPage(page) {
+      this.reqPage = page
+      this.loadRequirements()
+    },
+    openRequirement(row) {
+      if (this.$refs.reqDetail) this.$refs.reqDetail.open(row.id)
+    },
+    exportRequirements() {
+      if (this.reqExporting) return
+      this.reqExporting = true
+      this.saveExport(
+        () =>
+          exportRequests({
+            scope: 'managed',
+            status: this.reqStatus,
+            keyword: this.reqKeyword,
+            formKey: this.reqFormKey
+          }),
+        '需求台账'
+      ).finally(() => {
+        this.reqExporting = false
+      })
     },
     selectForm(item) {
       this.selectedFormKey = item.formKey
@@ -384,7 +647,7 @@ export default {
             submitStart: this.submitRange[0] || '',
             submitEnd: this.submitRange[1] || ''
           }),
-        '需求公示'
+        '需求台账'
       )
     },
     date(value) {
@@ -425,5 +688,24 @@ export default {
   font-size: 18px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.ledger-toolbar {
+  flex-wrap: wrap;
+}
+.ledger-form-select {
+  width: 220px;
+}
+.ledger-keyword {
+  width: 200px;
+}
+.ledger-pagination {
+  margin-top: 16px;
+  text-align: right;
+}
+@media (max-width: 767px) {
+  .ledger-form-select,
+  .ledger-keyword {
+    width: 100%;
+  }
 }
 </style>

@@ -464,12 +464,12 @@
       <el-drawer
         title="成员与权限"
         :visible.sync="membersVisible"
-        :size="drawerWidth"
+        :size="memberDrawerWidth"
         custom-class="demand-detail-drawer"
         ><template v-if="selected"
           ><h3>{{ plain(selected.name) }}</h3>
           <p class="demand-muted">
-            填报、经办与管理权限分别授予，可同时拥有；「管理」即可管理/可公示。下表同时列出成员与部门授权，类型列区分，全选与一键保存对两类同时生效。成员与部门授权取并集，部门授权默认包含下级部门。创建人默认是单据管理员；单据管理员可在待我处理查看本收集单全部未办结需求，并分派、公示、跳过公示、代填处理结果。每个收集单至少保留一名有效单据管理员。
+            填报、经办与管理权限分别授予，可同时拥有；「管理」即可管理/可公示。查看权限按本部门或全部需求只读查看，「仅主管」只授予部门主管。下表同时列出成员与部门授权，类型列区分，全选与一键保存对两类同时生效。成员与部门授权取并集，部门授权默认包含下级部门。创建人默认是单据管理员；单据管理员可在待我处理查看本收集单全部未办结需求，并分派、公示、跳过公示、代填处理结果。每个收集单至少保留一名有效单据管理员。
           </p>
           <div class="member-combo">
             <el-popover
@@ -590,6 +590,24 @@
                     @change="onRequiredChange(s.row, $event)"
                     >必填</el-checkbox
                   >
+                  <div class="member-grant-view">
+                    <el-select
+                      v-model="s.row.viewScope"
+                      size="mini"
+                      class="member-view-select"
+                      :aria-label="s.row.name + '查看范围'"
+                      ><el-option label="不可查看" value="NONE" /><el-option label="本部门" value="DEPT" /><el-option
+                        label="全部"
+                        value="ALL"
+                    /></el-select>
+                    <el-checkbox
+                      v-if="s.row.rowType === 'department'"
+                      v-model="s.row.viewLeaderOnly"
+                      :disabled="s.row.viewScope === 'NONE'"
+                      :aria-label="s.row.name + '仅部门主管'"
+                      >仅主管</el-checkbox
+                    >
+                  </div>
                 </div>
               </template>
             </el-table-column>
@@ -618,6 +636,27 @@
                   :aria-label="s.row.name + '必填'"
                   @change="onRequiredChange(s.row, $event)"
               /></template>
+            </el-table-column>
+            <el-table-column v-if="!mobile" label="查看" width="120" align="center">
+              <template slot-scope="s">
+                <el-select
+                  v-model="s.row.viewScope"
+                  size="mini"
+                  class="member-view-select"
+                  :aria-label="s.row.name + '查看范围'"
+                  ><el-option label="不可查看" value="NONE" /><el-option label="本部门" value="DEPT" /><el-option
+                    label="全部"
+                    value="ALL"
+                /></el-select>
+                <el-checkbox
+                  v-if="s.row.rowType === 'department'"
+                  v-model="s.row.viewLeaderOnly"
+                  :disabled="s.row.viewScope === 'NONE'"
+                  class="member-view-leader"
+                  :aria-label="s.row.name + '仅部门主管'"
+                  >仅主管</el-checkbox
+                >
+              </template>
             </el-table-column>
             <el-table-column label="操作" :width="mobile ? 60 : 90" align="center">
               <template slot-scope="s">
@@ -934,6 +973,9 @@ export default {
     },
     drawerWidth() {
       return this.mobile ? '100%' : '560px'
+    },
+    memberDrawerWidth() {
+      return this.mobile ? '100%' : '640px'
     },
     permissionGridStyle() {
       const count = Math.max(1, this.permissionDefinitions.length)
@@ -1510,6 +1552,7 @@ export default {
         ...m,
         canFill: selectedOnly && m.required ? true : !!m.canFill,
         required: !!m.required,
+        viewScope: m.viewScope || 'NONE',
         rowType: 'member'
       }))
       this.departmentList = departments.data || []
@@ -1518,6 +1561,8 @@ export default {
         ...d,
         canFill: selectedOnly && d.required ? true : !!d.canFill,
         required: !!d.required,
+        viewScope: d.viewScope || 'NONE',
+        viewLeaderOnly: d.viewLeaderOnly !== false,
         rowType: 'department'
       }))
       this.comboText = ''
@@ -1620,7 +1665,9 @@ export default {
           canFill: false,
           canHandle: false,
           canManage: false,
-          required: false
+          required: false,
+          viewScope: 'NONE',
+          viewLeaderOnly: true
         })
       } else if (item.type === 'user') {
         if (this.memberRows.some((row) => String(row.userId) === String(item.key)))
@@ -1633,7 +1680,8 @@ export default {
           canFill: false,
           canHandle: false,
           canManage: false,
-          required: false
+          required: false,
+          viewScope: 'NONE'
         })
       }
       this.$nextTick(() => {
@@ -1653,7 +1701,9 @@ export default {
         canFill: !!row.canFill,
         canHandle: !!row.canHandle,
         canManage: !!row.canManage,
-        required: !!row.required
+        required: !!row.required,
+        viewScope: row.viewScope || 'NONE',
+        viewLeaderOnly: row.rowType === 'department' ? !!row.viewLeaderOnly : false
       }
     },
     persistGrant(row) {
@@ -2319,6 +2369,23 @@ export default {
 }
 .member-grant-actions .el-button + .el-button {
   margin-left: 0;
+}
+.member-view-select {
+  width: 88px;
+}
+.member-view-leader {
+  display: block;
+  margin: 2px 0 0;
+}
+.member-grant-view {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.member-grant-view .el-checkbox {
+  margin-right: 0;
 }
 @media (max-width: 767px) {
   .admin-actions {
