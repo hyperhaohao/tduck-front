@@ -8,8 +8,8 @@
             tab === 'requirements'
               ? '按授权查看本部门或全部需求；台账只读，处理仍在待我处理与单据管理中进行。'
               : selectedFormKey
-                ? '该收集单下已审核发布的需求摘要、采纳结果与正式进展。'
-                : '按收集单分类查看已审核发布的需求摘要、采纳结果与正式进展。'
+                ? '该收集单已公示工单的完整填报内容、采纳结果与公开进展。'
+                : '按收集单查看已公示工单的完整填报内容与公开进展。'
           }}
         </p>
       </div>
@@ -43,7 +43,7 @@
           <div class="demand-toolbar">
             <el-input
               v-model="keyword"
-              placeholder="搜索公示标题或摘要"
+              placeholder="搜索需求标题或编号"
               clearable
               prefix-icon="el-icon-search"
             /><el-date-picker
@@ -60,7 +60,9 @@
           </div>
           <div v-if="selectedCanManage" class="publication-manage">
             <el-switch v-model="showArchived" active-text="显示已归档" />
-            <el-button size="small" :loading="managing" @click="archiveSelected">归档本收集单</el-button>
+            <el-button size="small" :loading="managing" @click="archiveSelected"
+              >归档本收集单</el-button
+            >
             <el-button size="small" type="danger" plain :loading="managing" @click="deleteSelected"
               >删除本收集单</el-button
             >
@@ -74,10 +76,14 @@
             <el-table-column label="需求" :width="roomy ? 360 : null" min-width="140"
               ><template slot-scope="s"
                 ><div class="request-title" :title="s.row.title">
-                  {{ s.row.title }} <el-tag v-if="s.row.unread" type="danger" size="mini">未读</el-tag>
+                  {{ s.row.title }}
+                  <el-tag v-if="s.row.unread" type="danger" size="mini">未读</el-tag>
                   <el-tag v-if="s.row.archived" type="info" size="mini">已归档</el-tag>
+                  <el-tag v-if="s.row.mode === 'BRIEF'" size="mini" effect="plain">简要</el-tag>
                 </div>
-                <small class="demand-muted request-meta" :title="meta(s.row)">{{ meta(s.row) }}</small></template
+                <small class="demand-muted request-meta" :title="meta(s.row)">{{
+                  meta(s.row)
+                }}</small></template
               ></el-table-column
             ><el-table-column
               prop="submitterName"
@@ -91,17 +97,19 @@
               class-name="nowrap-cell"
             /><el-table-column label="采纳结果" width="76"
               ><template slot-scope="s"
-                ><el-tag size="small">{{ decisions[s.row.decision] }}</el-tag></template
+                ><el-tag size="small">{{ decisionText(s.row) }}</el-tag></template
               ></el-table-column
             ><el-table-column label="实施进度" width="72"
-              ><template slot-scope="s">{{ progresses[s.row.progress] }}</template></el-table-column
+              ><template slot-scope="s">{{ progressText(s.row) }}</template></el-table-column
             ><el-table-column label="提报时间" width="116"
               ><template slot-scope="s">{{ date(s.row.createTime) }}</template></el-table-column
-            ><el-table-column label="回复时间" width="116"
+            ><el-table-column label="更新时间" width="116"
               ><template slot-scope="s">{{ date(s.row.updateTime) }}</template></el-table-column
-            ><el-table-column v-if="wide" label="操作" width="64"
+            ><el-table-column v-if="wide" label="操作" width="72"
               ><template slot-scope="s"
-                ><el-button type="text" @click.stop="open(s.row)">查看公示</el-button></template
+                ><el-button type="text" @click.stop="open(s.row)">{{
+                  actionText(s.row)
+                }}</el-button></template
               ></el-table-column
             ><el-table-column v-if="roomy" />
           </el-table>
@@ -117,24 +125,26 @@
                   <h3 class="demand-card-title">{{ row.title }}</h3>
                   <el-tag v-if="row.unread" type="danger" size="mini">未读</el-tag>
                   <el-tag v-if="row.archived" type="info" size="mini">已归档</el-tag>
+                  <el-tag v-if="row.mode === 'BRIEF'" size="mini" effect="plain">简要</el-tag>
                 </div>
                 <p class="demand-card-kicker">{{ row.requestNo }}</p>
-                <p class="demand-card-desc">{{ row.summary }}</p>
-                <p class="demand-card-line">{{ row.submitterName }} · {{ row.handlerName || '待分派' }}</p>
+                <p class="demand-card-line">
+                  {{ row.submitterName }} · {{ row.handlerName || '待分派' }}
+                </p>
                 <p class="demand-card-time">
-                  提报 {{ date(row.createTime) }} · 回复 {{ date(row.updateTime) }}
+                  提报 {{ date(row.createTime) }} · 更新 {{ date(row.updateTime) }}
                 </p>
                 <div class="demand-tags demand-card-tags">
-                  <el-tag size="small">{{ decisions[row.decision] }}</el-tag
-                  ><el-tag v-if="row.progress !== 'NONE'" type="info" size="small">{{
-                    progresses[row.progress]
+                  <el-tag size="small">{{ decisionText(row) }}</el-tag
+                  ><el-tag v-if="row.progress && row.progress !== 'NONE'" type="info" size="small">{{
+                    progressText(row)
                   }}</el-tag>
                 </div>
               </div>
               <div class="demand-card-actions">
                 <div class="demand-card-actions-main">
                   <el-button size="mini" class="demand-card-action is-primary" @click.stop="open(row)"
-                    >查看公示</el-button
+                    >{{ actionText(row) }}</el-button
                   >
                 </div>
               </div>
@@ -261,7 +271,9 @@
               </div>
               <p class="demand-card-kicker">{{ row.requestNo }}</p>
               <p class="demand-card-line">{{ plain(row.formName) }} · {{ row.submitterName }}</p>
-              <p class="demand-card-line">{{ row.departmentText || '—' }} · {{ row.handlerName || '待分派' }}</p>
+              <p class="demand-card-line">
+                {{ row.departmentText || '—' }} · {{ row.handlerName || '待分派' }}
+              </p>
               <p class="demand-card-time">提报 {{ date(row.createTime) }}</p>
               <div class="demand-tags demand-card-tags">
                 <el-tag size="small">{{
@@ -275,7 +287,10 @@
             </div>
             <div class="demand-card-actions">
               <div class="demand-card-actions-main">
-                <el-button size="mini" class="demand-card-action is-primary" @click.stop="openRequirement(row)"
+                <el-button
+                  size="mini"
+                  class="demand-card-action is-primary"
+                  @click.stop="openRequirement(row)"
                   >查看需求</el-button
                 >
               </div>
@@ -297,7 +312,7 @@
     </el-tabs>
     <el-drawer
       :visible.sync="visible"
-      title="公示详情"
+      title="简要公示"
       :size="mobile ? '100%' : '680px'"
       custom-class="demand-detail-drawer"
       ><div v-if="detail">
@@ -308,7 +323,6 @@
           :closable="false"
         />
         <h2>{{ detail.title }}</h2>
-        <p class="demand-muted">{{ String(detail.updateTime).replace('T', ' ').substring(0, 16) }}</p>
         <p v-if="detail.formName" class="demand-muted">收集单：{{ plain(detail.formName) }}</p>
         <p class="demand-preline">{{ detail.summary }}</p>
         <el-divider />
@@ -317,11 +331,17 @@
           <el-button :loading="managing" @click="toggleArchive">{{
             detail.archived ? '恢复公示' : '归档公示'
           }}</el-button>
-          <el-button type="danger" plain :loading="managing" @click="removePublication">删除公示</el-button>
+          <el-button type="danger" plain :loading="managing" @click="removePublication"
+            >删除公示</el-button
+          >
         </div>
       </div></el-drawer
     >
-    <demand-detail ref="reqDetail" @updated="loadRequirements" @read="loadRequirements" />
+    <demand-detail
+      ref="ticketDetail"
+      @updated="refreshAfterDetail"
+      @read="loadRequirements"
+    />
   </section>
 </template>
 <script>
@@ -417,12 +437,15 @@ export default {
     filtered() {
       const start = this.submitRange[0]
       const end = this.submitRange[1]
+      const keyword = this.keyword.trim()
       return this.rows.filter((r) => {
         const day = String(r.createTime || '').substring(0, 10)
         return (
           r.formKey === this.selectedFormKey &&
           (this.showArchived || !r.archived) &&
-          (r.title.includes(this.keyword) || r.summary.includes(this.keyword)) &&
+          (!keyword ||
+            String(r.title || '').includes(keyword) ||
+            String(r.requestNo || '').includes(keyword)) &&
           (!start || day >= start) &&
           (!end || day <= end)
         )
@@ -442,6 +465,8 @@ export default {
     }
     await this.load()
     window.addEventListener('resize', this.resize)
+  },
+  async mounted() {
     if (this.$route.query.id) {
       try {
         await this.openById(this.$route.query.id)
@@ -468,6 +493,10 @@ export default {
       } finally {
         this.loading = false
       }
+    },
+    refreshAfterDetail() {
+      this.load()
+      if (this.tab === 'requirements') this.loadRequirements()
     },
     async loadRequirements() {
       if (!this.viewAny) return
@@ -505,7 +534,7 @@ export default {
       this.loadRequirements()
     },
     openRequirement(row) {
-      if (this.$refs.reqDetail) this.$refs.reqDetail.open(row.id)
+      if (this.$refs.ticketDetail) this.$refs.ticketDetail.open(row.id)
     },
     exportRequirements() {
       if (this.reqExporting) return
@@ -536,16 +565,26 @@ export default {
       this.submitRange = []
     },
     async open(row) {
-      this.detail = (await publicationDetail(row.id)).data
-      this.visible = true
-      await markRead({ type: 'PUBLICATION', id: row.id, version: this.detail.version })
+      if (row.mode === 'BRIEF') {
+        this.detail = (await publicationDetail(row.id)).data
+        this.visible = true
+      } else {
+        const demandId = row.demandId || (await publicationDetail(row.id)).data.demandId
+        if (this.$refs.ticketDetail) this.$refs.ticketDetail.open(demandId)
+      }
+      await markRead({ type: 'PUBLICATION', id: row.id, version: row.version })
       row.unread = false
       window.dispatchEvent(new Event('demand-updated'))
     },
     async openById(id) {
-      this.detail = (await publicationDetail(id)).data
-      this.visible = true
-      await markRead({ type: 'PUBLICATION', id, version: this.detail.version })
+      const data = (await publicationDetail(id)).data
+      if (data.mode === 'BRIEF') {
+        this.detail = data
+        this.visible = true
+      } else if (this.$refs.ticketDetail) {
+        this.$refs.ticketDetail.open(data.demandId)
+      }
+      await markRead({ type: 'PUBLICATION', id, version: data.version })
       window.dispatchEvent(new Event('demand-updated'))
     },
     async toggleArchive() {
@@ -631,6 +670,18 @@ export default {
         )
       await this.load()
       window.dispatchEvent(new Event('demand-updated'))
+    },
+    decisionText(row) {
+      if (!row) return ''
+      if (row.approvalStatus === 'REJECTED') return '已驳回'
+      return decisions[row.decision] || '待处理'
+    },
+    progressText(row) {
+      if (!row || row.progress === 'NONE') return '—'
+      return progresses[row.progress] || '—'
+    },
+    actionText(row) {
+      return row.mode === 'BRIEF' ? '查看公示' : '查看工单'
     },
     plain(value) {
       return new DOMParser().parseFromString(value || '', 'text/html').body.textContent || ''

@@ -695,16 +695,14 @@ export default {
     },
     async batchPublish() {
       const selected = [...this.selectedRows]
-      const candidates = selected.filter(
+      const rows = selected.filter(
         (row) => !row.publicationPublished && !row.publicationArchived
       )
-      const rows = candidates.filter((row) => row.decision && row.decision !== 'PENDING')
       const preSkipped = selected.length - rows.length
-      if (!candidates.length) return this.$message.info('所选需求均已公示或归档')
-      if (!rows.length) return this.$message.warning('所选需求均未明确采纳结果，无法公示')
+      if (!rows.length) return this.$message.info('所选需求均已公示或归档')
       try {
         await this.$confirm(
-          `将自动使用需求标题、采纳说明和最近正式回复生成并发布 ${rows.length} 条公示；已公示、已归档或未明确采纳结果的 ${preSkipped} 条将跳过。是否继续？`,
+          `将公开所选 ${rows.length} 条需求的完整工单（包含填报内容、附件与公开进展）；已公示或已归档的 ${preSkipped} 条将跳过。是否继续？`,
           '批量公示',
           { type: 'warning' }
         )

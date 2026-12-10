@@ -95,9 +95,9 @@ const departmentRosterSeed = [
   { userId: '32', name: '未分配成员', deptKey: null }
 ]
 const publicationSeed = [
-  { id: 'pub-1', title: '设备维护记录查询优化', summary: '已采纳设备维护历史查询建议，当前正在实施。', decision: 'ACCEPTED', progress: 'IN_PROGRESS', version: 1, unread: true, archived: false, formKey: 'A', requestNo: 'REQ-20261113-TEST001', submitterName: '测试员工', handlerName: '测试经办人', createTime: '2026-11-13 09:00:00', formName: '信息化需求征集', updateTime: '2026-11-13 10:00:00' },
-  { id: 'pub-2', title: '车间照明分区控制', summary: '已采纳车间照明改善建议，等待排期。', decision: 'DEFERRED', progress: 'NONE', version: 1, unread: false, archived: false, formKey: 'B', requestNo: 'REQ-20261113-TEST002', submitterName: '匿名', handlerName: '测试经办人', createTime: '2026-11-12 09:00:00', formName: '设备改善需求征集', updateTime: '2026-11-12 10:00:00' },
-  { id: 'pub-3', title: '已归档的历史公示', summary: '历史公示摘要', decision: 'ACCEPTED', progress: 'COMPLETED', version: 2, unread: false, archived: true, formKey: 'A', requestNo: 'REQ-20261113-TEST003', submitterName: '测试员工', handlerName: '测试经办人', createTime: '2026-11-11 09:00:00', formName: '信息化需求征集', updateTime: '2026-11-11 10:00:00' }
+  { id: 'pub-1', mode: 'FULL', demandId: 'demand-1', title: '设备维护记录查询优化', summary: '', decision: 'ACCEPTED', progress: 'IN_PROGRESS', version: 1, unread: true, archived: false, formKey: 'A', requestNo: 'REQ-20261113-TEST001', submitterName: '测试员工', handlerName: '测试经办人', createTime: '2026-11-13 09:00:00', formName: '信息化需求征集', updateTime: '2026-11-13 10:00:00' },
+  { id: 'pub-2', mode: 'BRIEF', demandId: 'demand-2', title: '车间照明分区控制', summary: '已采纳车间照明改善建议，等待排期。', decision: 'DEFERRED', progress: 'NONE', version: 1, unread: false, archived: false, formKey: 'B', requestNo: 'REQ-20261113-TEST002', submitterName: '匿名', handlerName: '测试经办人', createTime: '2026-11-12 09:00:00', formName: '设备改善需求征集', updateTime: '2026-11-12 10:00:00' },
+  { id: 'pub-3', mode: 'FULL', demandId: 'demand-1', title: '已归档的历史公示', summary: '', decision: 'ACCEPTED', progress: 'COMPLETED', version: 2, unread: false, archived: true, formKey: 'A', requestNo: 'REQ-20261113-TEST003', submitterName: '测试员工', handlerName: '测试经办人', createTime: '2026-11-11 09:00:00', formName: '信息化需求征集', updateTime: '2026-11-11 10:00:00' }
 ]
 let publicationRows = []
 const noticeSeed = [
@@ -191,7 +191,7 @@ function makeDetail(opts = {}) {
         approvers: [{ userId: '20', name: opts.approvalLeaderName || '人员20' }]
       }]
     : []
-  return { ...row, collectOnly, decision: opts.pendingDecision ? 'PENDING' : row.decision, department: opts.department || ['瑞玛电气 / 技术中心'], canViewTable: staff, canHandle: !collectOnly && staff && opts.canHandle !== false, canAssign: !collectOnly && staff && opts.canAssign !== false, canPublish: !collectOnly && staff && opts.canPublish !== false, canManage: staff && opts.canManage !== false, canFollowUp: !collectOnly && !!opts.canFollowUp, followupPending: !collectOnly && !!opts.followupPending, publicationSkipped: false, approvalStatus, approvalMode, approvalStep, approvalSteps: opts.approvalSteps || defaultSteps, approvalLeaderName: opts.approvalLeaderName || null, approvalComment: opts.approvalComment || '', canApprove: !!opts.canApprove, originalData: opts.originalData || { title: row.title, description: '希望能按设备编号查询维护历史，减少重复查找。' }, formFields: opts.formFields || [{ value: 'title', label: '需求标题' }, { value: 'description', label: '需求说明' }], reason: '采纳，已安排实施。', completion: '', messages: opts.noReply ? [] : [{ id: 'reply-1', kind: 'REPLY', authorName: '测试经办人', content: '已完成初步评估，目前正在实施。', createTime: '2026-11-13 10:00:00' }], publication: null }
+  return { ...row, collectOnly, decision: opts.pendingDecision ? 'PENDING' : row.decision, department: opts.department || ['瑞玛电气 / 技术中心'], canViewTable: staff, canHandle: !collectOnly && staff && opts.canHandle !== false, canAssign: !collectOnly && staff && opts.canAssign !== false, canPublish: !collectOnly && staff && opts.canPublish !== false, canManage: staff && opts.canManage !== false, canFollowUp: !collectOnly && !!opts.canFollowUp, followupPending: !collectOnly && !!opts.followupPending, publicationSkipped: false, approvalStatus, approvalMode, approvalStep, approvalSteps: opts.approvalSteps || defaultSteps, approvalLeaderName: opts.approvalLeaderName || null, approvalComment: opts.approvalComment || '', canApprove: !!opts.canApprove, originalData: opts.originalData || { title: row.title, description: '希望能按设备编号查询维护历史，减少重复查找。' }, formFields: opts.formFields || [{ value: 'title', label: '需求标题' }, { value: 'description', label: '需求说明' }], reason: '采纳，已安排实施。', completion: '', messages: opts.noReply ? [] : [{ id: 'reply-1', kind: 'REPLY', authorName: '测试经办人', content: '已完成初步评估，目前正在实施。', createTime: '2026-11-13 10:00:00' }], publication: opts.publication || null }
 }
 async function mockApi(page, role = 'all', opts = {}) {
   detail = makeDetail(opts)
@@ -373,6 +373,15 @@ async function mockApi(page, role = 'all', opts = {}) {
       detail.messages.push({ id: 'followup-1', kind: 'FOLLOWUP', authorName: '测试员工', content: body.content, createTime: '2026-11-13 12:00:00' })
       detail.followupPending = true
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
+    }
+    if (/\/demand-api\/requests\/[^/]+\/publication\/brief$/.test(api)) {
+      calls.push({ type: 'publicationBrief', id: api.split('/')[3] })
+      const payload = JSON.stringify({ title: 'AI 简要标题', summary: 'AI 摘要', content: 'AI 生成的简要正文' })
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+        body: `data: ${JSON.stringify({ type: 'meta', thinking: true })}\n\ndata: ${JSON.stringify({ type: 'content', delta: payload })}\n\ndata: ${JSON.stringify({ type: 'done' })}\n\n`
+      })
     }
     if (/\/demand-api\/requests\/[^/]+\/publication\/auto$/.test(api)) {
       calls.push({ type: 'autoPublish', id: api.split('/')[3], body: route.request().postDataJSON() })
@@ -702,22 +711,43 @@ async function mockApi(page, role = 'all', opts = {}) {
     }
     else if (api === '/demand-api/lookup') data = { ...detail, canViewTable: false, canHandle: false, canAssign: false, canPublish: false }
     else if (api === '/demand-api/publications') data = publicationRows.filter(row => !row.archived || row.canManage)
-    else if (api === '/demand-api/publications/pub-1') data = { ...publicationRows.find(row => row.id === 'pub-1'), summary: '需求摘要', content: '已安排实施，完成后将更新进展。', canManage: publicationRows.some(row => row.formKey === 'A' && row.canManage) }
+    else if (/^\/demand-api\/publications\/[^/]+$/.test(api)) {
+      const id = decodeURIComponent(api.split('/').pop())
+      const item = publicationRows.find(row => row.id === id)
+      data = item ? { ...item, content: item.mode === 'BRIEF' ? '已安排实施，完成后将更新进展。' : undefined } : null
+    }
     else if (/^\/demand-api\/publications\/[^/]+\/(archive|delete)$/.test(api)) {
       const publicationId = decodeURIComponent(api.split('/')[3])
       const row = publicationRows.find(item => item.id === publicationId)
       const body = route.request().postDataJSON() || {}
       if (!row) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 404, msg: '公示不存在' }) })
       if (row.version !== body.version) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 409, msg: '公示已变化，请刷新后重试' }) })
-      if (api.endsWith('/archive')) { row.archived = !!body.archived; row.version += 1 }
-      else publicationRows = publicationRows.filter(item => item.id !== publicationId)
+      if (api.endsWith('/archive')) {
+        row.archived = !!body.archived
+        row.version += 1
+        if (detail.publication && detail.publication.id === publicationId) {
+          detail.publication.archived = !!body.archived
+          detail.publication.version += 1
+        }
+      } else {
+        publicationRows = publicationRows.filter(item => item.id !== publicationId)
+        if (detail.publication && detail.publication.id === publicationId) detail.publication.published = false
+      }
       calls.push({ type: api.endsWith('/archive') ? 'archivePublication' : 'deletePublication', id: publicationId, body })
       data = null
     }
     else if (api === '/demand-api/read') { calls.push({ type: 'markRead', body: route.request().postDataJSON() }); data = null }
     else if (api === '/demand-api/requests/demand-1/messages') { const b = route.request().postDataJSON(); detail.messages.push({ id: 'reply-2', kind: b.kind, content: b.content, authorName: '测试经办人', createTime: '2026-11-13 11:00:00' }); if (b.kind === 'REPLY') detail.followupPending = false; data = null }
     else if (api === '/demand-api/requests/demand-1/outcome') { Object.assign(detail, route.request().postDataJSON()); data = null }
-    else if (api === '/demand-api/requests/demand-1/assign' || api.endsWith('/publication')) data = null
+    else if (api === '/demand-api/requests/demand-1/assign') data = null
+    else if (/^\/demand-api\/requests\/[^/]+\/publication$/.test(api)) {
+      const body = route.request().postDataJSON() || {}
+      calls.push({ type: 'publish', id: api.split('/')[3], body })
+      if (body.published) {
+        detail.publication = { id: (detail.publication && detail.publication.id) || 'pub-1', mode: body.mode || 'FULL', title: body.title || detail.title, summary: body.summary || '', content: body.content || '', published: true, archived: false, version: ((detail.publication && detail.publication.version) || 0) + 1 }
+      } else if (detail.publication) detail.publication.published = false
+      data = null
+    }
     else if (api === '/public/systemInfoConfig') data = {}
     else if (api === '/user/form/setting-status') data = {}
     else if (api === '/user/form/details/A') data = {
@@ -842,31 +872,38 @@ test('outcome cannot be published while pending', async ({ page }) => {
   await expect(page.getByText('请选择采纳结果', { exact: true })).toBeVisible()
   expect(calls.some((c) => c.type === 'outcome')).toBeFalsy()
 })
-test('publication read only clears after opening detail', async ({ page }) => {
-  await login(page); await mockApi(page); let reads = 0; page.on('request', req => { if (req.url().includes('/demand-api/read')) reads++ }); await page.goto('/demand/publications'); await expect(page.getByRole('button', { name: '进入信息化需求征集' })).toBeVisible(); expect(reads).toBe(0); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await expect(page.locator('.demand-list-desktop .request-title').filter({ hasText: '设备维护记录查询优化' })).toBeVisible(); expect(reads).toBe(0); await page.getByRole('button', { name: '查看公示' }).click(); await expect(page.getByText('已安排实施，完成后将更新进展。')).toBeVisible(); expect(reads).toBe(1)
+test('publication list opens the full ticket and marks it read', async ({ page }) => {
+  await login(page); await mockApi(page); let reads = 0; page.on('request', req => { if (req.url().includes('/demand-api/read')) reads++ }); await page.goto('/demand/publications'); await expect(page.getByRole('button', { name: '进入信息化需求征集' })).toBeVisible(); expect(reads).toBe(0); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await expect(page.locator('.demand-list-desktop .request-title').filter({ hasText: '设备维护记录查询优化' })).toBeVisible(); expect(reads).toBe(0); await page.getByRole('button', { name: '查看工单', exact: true }).click(); const drawer = page.locator('.demand-detail-drawer'); await expect(drawer.getByRole('heading', { name: '优化设备维护记录查询' })).toBeVisible(); await expect(drawer.getByText('采纳说明', { exact: true })).toBeVisible(); expect(calls.some(c => c.type === 'markRead' && c.body && c.body.type === 'PUBLICATION' && c.body.id === 'pub-1')).toBeTruthy()
 })
-test('manager archives restores and deletes publications from detail', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 }); await login(page); await mockApi(page, 'manager')
+test('brief publication opens the snapshot instead of the ticket', async ({ page }) => {
+  await login(page); await mockApi(page); await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入设备改善需求征集' }).click(); await page.locator('.demand-list-desktop tr').filter({ hasText: '车间照明分区控制' }).getByRole('button', { name: '查看公示' }).click(); const drawer = page.locator('.demand-detail-drawer'); await expect(drawer.getByText('已安排实施，完成后将更新进展。')).toBeVisible(); await expect(drawer.getByRole('heading', { name: '采纳与实施' })).toHaveCount(0); expect(calls.some(c => c.type === 'markRead' && c.body && c.body.id === 'pub-2')).toBeTruthy()
+})
+test('manager archives restores and deletes publications from the ticket', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await login(page); await mockApi(page, 'manager', { publication: { id: 'pub-1', mode: 'FULL', published: true, archived: false, version: 1 } })
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   const table = page.locator('.demand-list-desktop')
   const title = (text) => table.locator('.request-title').filter({ hasText: text })
   await expect(title('设备维护记录查询优化')).toBeVisible()
   await expect(title('已归档的历史公示')).toHaveCount(0)
-  await table.locator('tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看公示' }).click()
-  const drawer = page.locator('.demand-detail-drawer')
+  await table.locator('tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看工单' }).click()
+  const drawer = page.locator('.demand-detail-drawer[aria-label^="需求详情"]')
   await drawer.getByRole('button', { name: '归档公示' }).click()
   await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
   await expect(page.getByText('公示已归档', { exact: true })).toBeVisible()
   await expect(title('设备维护记录查询优化')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
   await page.locator('.publication-manage .el-switch').click()
   await expect(title('已归档的历史公示')).toBeVisible()
   await expect(title('设备维护记录查询优化')).toBeVisible()
-  await table.locator('tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看公示' }).click()
+  await table.locator('tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看工单' }).click()
   await expect(drawer.getByText('该公示已归档，员工端不再展示；可恢复后重新公开。')).toBeVisible()
   await drawer.getByRole('button', { name: '恢复公示' }).click()
   await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
   await expect(page.getByText('公示已恢复', { exact: true })).toBeVisible()
-  await table.locator('tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看公示' }).click()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await table.locator('tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看工单' }).click()
   await drawer.getByRole('button', { name: '删除公示' }).click()
   await page.locator('.el-message-box').getByRole('button', { name: '删除' }).click()
   await expect(page.getByText('公示已删除', { exact: true })).toBeVisible()
@@ -874,12 +911,13 @@ test('manager archives restores and deletes publications from detail', async ({ 
   expect(calls.filter(call => call.type === 'archivePublication' || call.type === 'deletePublication').length).toBe(3)
 })
 test('ordinary user has no publication archive or delete actions', async ({ page }) => {
-  await login(page); await mockApi(page, 'ordinary'); await page.goto('/demand/publications')
+  await login(page); await mockApi(page, 'ordinary', { canViewTable: false }); await page.goto('/demand/publications')
   await page.getByRole('button', { name: '进入信息化需求征集' }).click()
-  await page.locator('.demand-list-desktop tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看公示' }).click()
+  await page.locator('.demand-list-desktop tr').filter({ hasText: '设备维护记录查询优化' }).getByRole('button', { name: '查看工单' }).click()
   const drawer = page.locator('.demand-detail-drawer')
   await expect(drawer.getByRole('button', { name: '归档公示' })).toHaveCount(0)
   await expect(drawer.getByRole('button', { name: '删除公示' })).toHaveCount(0)
+  await expect(drawer.getByRole('heading', { name: '内部公示' })).toHaveCount(0)
   await expect(page.locator('.publication-manage')).toHaveCount(0)
 })
 test('ledger hides all requirements tab without a view grant', async ({ page }) => {
@@ -929,15 +967,15 @@ test('wide tables cap the demand title column', async ({ page }) => {
     const body = el.querySelector('.el-table__body-wrapper')
     return { title: head ? head.getBoundingClientRect().width : 0, scroll: body.scrollWidth, client: body.clientWidth }
   })
+  const checkWidth = () => expect.poll(async () => { const size = await measure(); return size.title > 0 && size.title <= 380 && size.scroll <= size.client + 1 }).toBe(true)
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
-  let size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
+  await checkWidth()
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
-  size = await measure(); expect(size.title).toBeLessThanOrEqual(380); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
+  await checkWidth()
   await page.goto('/demand/admin'); await page.getByText('需求总表与公示审核', { exact: true }).click(); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await expect(page.getByRole('columnheader', { name: '采纳结果' })).toBeVisible()
-  await expect.poll(async () => (await measure()).title, { timeout: 5000 }).toBeLessThanOrEqual(380)
-  size = await measure(); expect(size.scroll).toBeLessThanOrEqual(size.client + 1)
+  await checkWidth()
 })
 test('pending toolbar does not overlap and tables show submit/reply times', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
@@ -956,7 +994,7 @@ test('pending toolbar does not overlap and tables show submit/reply times', asyn
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-30'] }); await page.getByRole('button', { name: '查询' }).click()
   await expect.poll(() => listUrl).toContain('submitStart=2026-11-01'); await expect.poll(() => listUrl).toContain('submitEnd=2026-11-30')
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); const table = page.locator('.demand-list-desktop')
-  await expect(table.getByText('测试经办人', { exact: true })).toBeVisible(); await expect(table.getByText('测试员工', { exact: true })).toBeVisible(); await expect(page.getByRole('columnheader', { name: '提报时间' })).toBeVisible(); await expect(page.getByRole('columnheader', { name: '回复时间' })).toBeVisible()
+  await expect(table.getByText('测试经办人', { exact: true })).toBeVisible(); await expect(table.getByText('测试员工', { exact: true })).toBeVisible(); await expect(page.getByRole('columnheader', { name: '提报时间' })).toBeVisible(); await expect(page.getByRole('columnheader', { name: '更新时间' })).toBeVisible()
   const pubWidth = await page.locator('.demand-list-desktop .el-table__body-wrapper').evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth })); expect(pubWidth.scroll).toBeLessThanOrEqual(pubWidth.client + 1)
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-10'] }); await expect(table.locator('.request-title').filter({ hasText: '设备维护记录查询优化' })).toHaveCount(0)
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-30'] }); await expect(table.locator('.request-title').filter({ hasText: '设备维护记录查询优化' })).toBeVisible(); await noOverflow(page); await page.screenshot({ path: 'test-results/publications-table-1024.png', fullPage: true, animations: 'disabled' })
@@ -1205,7 +1243,7 @@ test('desktop export downloads filtered xlsx for pending, publications and admin
   let file = await download('导出 Excel'); expect(file.suggestedFilename()).toMatch(/^需求总表-\d{8}-\d{4}\.xlsx$/)
   expect(urls[urls.length - 1]).toContain('scope=table'); expect(urls[urls.length - 1]).toContain('status=open'); expect(urls[urls.length - 1]).toContain('formKey=A'); expect(urls[urls.length - 1]).toContain('keyword=设备'); expect(urls[urls.length - 1]).toContain('submitStart=2026-11-01'); expect(urls[urls.length - 1]).not.toContain('page=')
   await page.goto('/demand/publications'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
-  await page.getByPlaceholder('搜索公示标题或摘要').fill('设备')
+  await page.getByPlaceholder('搜索需求标题或编号').fill('设备')
   await page.evaluate(() => { document.querySelector('.demand-page').__vue__.submitRange = ['2026-11-01', '2026-11-30'] })
   file = await download('导出 Excel'); expect(file.suggestedFilename()).toMatch(/^需求台账-\d{8}-\d{4}\.xlsx$/)
   expect(urls[urls.length - 1]).toContain('/export/publications'); expect(urls[urls.length - 1]).toContain('formKey=A'); expect(urls[urls.length - 1]).toContain('keyword=设备')
@@ -1529,20 +1567,31 @@ test('manager sees pending menu and can skip publication in detail', async ({ pa
   await expect(page.getByText('该需求已标记为不公示；仍可在此重新发布公示。')).toBeVisible()
 })
 
-test('publication only requires an explicit outcome, not a formal reply', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page, 'manager', { noReply: true })
+test('manager publishes the full ticket without an outcome', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page, 'manager', { pendingDecision: true, noReply: true })
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await page.getByRole('button', { name: '查看', exact: true }).first().click()
   await expect(page.getByRole('heading', { name: '内部公示' })).toBeVisible()
-  await page.getByRole('button', { name: '审核并发布公示' }).click()
+  await expect(page.locator('.el-radio-button').filter({ hasText: '完整工单' }).locator('input')).toBeChecked()
+  await page.getByRole('button', { name: '发布公示', exact: true }).click()
   await page.getByRole('button', { name: '确定', exact: true }).click()
   await expect(page.getByText('公示已发布', { exact: true })).toBeVisible()
+  expect(calls.filter(c => c.type === 'publish').map(c => c.body.mode)).toEqual(['FULL'])
 })
-test('publication requires an explicit outcome', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page, 'manager', { pendingDecision: true })
+test('brief publication is generated by AI from the whole ticket', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page, 'manager')
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await page.getByRole('button', { name: '查看', exact: true }).first().click()
-  await page.getByRole('button', { name: '审核并发布公示' }).click()
-  await expect(page.getByText('请先发布明确的采纳结果，再公示', { exact: true })).toBeVisible()
-  await expect(page.getByText('公示已发布', { exact: true })).toHaveCount(0)
+  await page.locator('.el-radio-button').filter({ hasText: '简要公示' }).click()
+  const drawer = page.locator('.demand-detail-drawer')
+  const field = (label) => drawer.locator('.el-form-item').filter({ hasText: label }).locator('textarea')
+  await expect(drawer.locator('.el-form-item').filter({ hasText: '公示标题' }).locator('input')).toHaveValue('AI 简要标题')
+  await expect(field('需求摘要')).toHaveValue('AI 摘要')
+  await expect(field('正式说明与进展')).toHaveValue('AI 生成的简要正文')
+  expect(calls.filter(c => c.type === 'publicationBrief').length).toBe(1)
+  await page.getByRole('button', { name: '发布公示', exact: true }).click()
+  await page.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(page.getByText('公示已发布', { exact: true })).toBeVisible()
+  expect(calls.filter(c => c.type === 'publish').map(c => c.body.mode)).toEqual(['BRIEF'])
+  expect(calls.filter(c => c.type === 'publish')[0].body.content).toBe('AI 生成的简要正文')
 })
 
 test('manager batch assign aggregates partial conflict without toast spam', async ({ page }) => {
@@ -1567,14 +1616,14 @@ test('manager batch publish skips published rows and batch skip uses per-row rev
   await expect(page.getByText('批量跳过公示完成：成功 1 条，跳过 1 条')).toBeVisible(); expect(calls.filter(c => c.type === 'skip').map(c => c.body.revision)).toEqual([5])
 })
 
-test('batch publish skips rows without an explicit outcome', async ({ page }) => {
+test('batch publish includes rows without an outcome', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page, 'manager', { pendingSecond: true })
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   await page.locator('.demand-list-desktop th .el-checkbox').first().click(); await page.getByRole('button', { name: '批量公示', exact: true }).click()
-  const box = page.locator('.el-message-box'); await expect(box).toContainText('未明确采纳结果')
+  const box = page.locator('.el-message-box'); await expect(box).toContainText('将公开所选 2 条需求的完整工单')
   await box.getByRole('button', { name: '确定', exact: true }).click()
-  await expect(page.getByText('批量公示完成：成功 1 条，跳过 1 条')).toBeVisible()
-  expect(calls.filter((c) => c.type === 'autoPublish').length).toBe(1)
+  await expect(page.getByText('批量公示完成：成功 2 条')).toBeVisible()
+  expect(calls.filter((c) => c.type === 'autoPublish').length).toBe(2)
 })
 
 test('manager batch outcome applies one result with per-row revision', async ({ page }) => {
@@ -1915,14 +1964,13 @@ test('detail feed explains empty state and exposes note composer', async ({ page
   await expect(drawer.getByRole('button', { name: '发布回复', exact: true })).toBeVisible()
 })
 
-test('publication form prefills from outcome and latest reply', async ({ page }) => {
+test('publication defaults to the full ticket without a snapshot form', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 }); await login(page); await mockApi(page)
   await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await page.getByRole('button', { name: '查看', exact: true }).first().click()
   const drawer = page.locator('.demand-detail-drawer')
-  const field = (label) => drawer.locator('.el-form-item').filter({ hasText: label }).locator('textarea')
-  await expect(field('需求摘要')).toHaveValue('采纳，已安排实施。')
-  await expect(field('正式说明与进展')).toHaveValue('已完成初步评估，目前正在实施。')
-  await expect(drawer.locator('.el-form-item').filter({ hasText: '公示标题' }).locator('input')).toHaveValue('优化设备维护记录查询')
+  await expect(drawer.locator('.el-radio-button').filter({ hasText: '完整工单' }).locator('input')).toBeChecked()
+  await expect(drawer.locator('.el-form-item').filter({ hasText: '公示标题' })).toHaveCount(0)
+  await expect(drawer.getByText('发布后，所有可查看该收集单的登录人员都能在「需求公示」中打开这张工单；内部备注、草稿与操作记录不会公开。未处理完也可以发布。', { exact: true })).toBeVisible()
 })
 
 test('detail action rows align right without overflow at 1024 and 320', async ({ page }) => {
@@ -1970,7 +2018,7 @@ test('collect-only detail hides all handling and shows notice', async ({ page })
   await expect(drawer.getByRole('heading', { name: '内部公示' })).toHaveCount(0)
   await expect(drawer.getByRole('button', { name: '发布回复' })).toHaveCount(0)
   await expect(drawer.getByRole('button', { name: '发布处理结果' })).toHaveCount(0)
-  await expect(drawer.getByRole('button', { name: '审核并发布公示' })).toHaveCount(0)
+  await expect(drawer.getByRole('button', { name: '发布公示', exact: true })).toHaveCount(0)
 })
 
 test('collect-only read reloads the pending list', async ({ page }) => {
@@ -2272,11 +2320,14 @@ test('home card shows submitted state for required member', async ({ page }) => 
   await expect(card.getByText('未提交', { exact: true })).toHaveCount(0)
 })
 
-test('publication deep link opens detail and marks read', async ({ page }) => {
+test('publication deep link opens the ticket or brief and marks read', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
   await page.goto('/demand/publications?id=pub-1')
-  await expect(page.locator('.demand-detail-drawer').getByText('需求摘要', { exact: true })).toBeVisible()
+  await expect(page.locator('.demand-detail-drawer').getByRole('heading', { name: '优化设备维护记录查询' })).toBeVisible()
   expect(calls.some(c => c.type === 'markRead' && c.body && c.body.id === 'pub-1')).toBeTruthy()
+  await page.goto('/demand/publications?id=pub-2')
+  await expect(page.locator('.demand-detail-drawer').getByText('已安排实施，完成后将更新进展。')).toBeVisible()
+  expect(calls.some(c => c.type === 'markRead' && c.body && c.body.id === 'pub-2')).toBeTruthy()
   await noOverflow(page)
 })
 
