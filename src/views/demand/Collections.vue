@@ -1,12 +1,6 @@
 <template>
   <section class="demand-page" v-loading="loading">
-    <div class="demand-title-row">
-      <div>
-        <h1>{{ isHome ? '首页' : '需求收集' }}</h1>
-        <p class="demand-subtitle">选择收集单提交需求，在“我的需求”查看回复与进度。</p>
-      </div>
-      <el-button v-if="!logged" type="primary" @click="login">登录</el-button>
-    </div>
+    <h1 class="demand-sr-title">{{ isHome ? '首页' : '需求收集' }}</h1>
     <el-alert
       v-if="!logged"
       title="默认登录填写；开放匿名填写的收集单也可直接填报。"
@@ -38,9 +32,10 @@
           prefix-icon="el-icon-search"
           aria-label="搜索需求收集单"
         />
+        <el-button v-if="!logged" type="primary" @click="login">登录</el-button>
       </div>
     </div>
-    <div v-if="isHome && logged && isGlobal" class="demand-sort-bar">
+    <div v-if="isHome && logged && canSort" class="demand-sort-bar">
       <span class="demand-muted">
         {{
           filtersActive
@@ -142,32 +137,12 @@
       v-if="!loading && !filtered.length && !error"
       :description="logged ? '暂无可填写的需求收集单' : '暂无开放匿名填写的收集单，登录后查看更多'"
     />
-    <section v-if="isHome && logged" class="recent-section">
-      <h2>我的最近需求 <el-button type="text" @click="$router.push('/demand/mine')">查看全部</el-button></h2>
-      <div v-if="recent.length" class="recent-list">
-        <div
-          v-for="item in recent"
-          :key="item.id"
-          class="recent-item"
-          @click="$router.push({ path: '/demand/mine', query: { id: item.id } })"
-        >
-          <span>{{ item.title }}</span>
-          <div class="demand-tags">
-            <el-tag v-if="item.unread" size="small" type="danger">未读</el-tag
-            ><el-tag v-if="item.approvalStatus === 'REJECTED'" size="small" type="danger">已驳回</el-tag
-            ><el-tag v-else size="small">{{ decisions[item.decision] }}</el-tag
-            ><span class="demand-muted">{{ progresses[item.progress] }}</span>
-          </div>
-        </div>
-      </div>
-      <p v-else class="demand-muted">提交后的需求会显示在这里。</p>
-    </section>
   </section>
 </template>
 <script>
 import draggable from 'vuedraggable'
-import { listForms, listRequests, sortForms } from '@/api/demand'
-import { decisions, progresses, demandState } from '@/utils/demand'
+import { listForms, sortForms } from '@/api/demand'
+import { demandState } from '@/utils/demand'
 import DemandCardCover from './components/DemandCardCover'
 export default {
   name: 'DemandCollections',
@@ -175,7 +150,6 @@ export default {
   data() {
     return {
       forms: [],
-      recent: [],
       keyword: '',
       statusFilter: '',
       statusOptions: [
@@ -186,9 +160,7 @@ export default {
       loading: false,
       error: '',
       sortSaving: false,
-      sortDirty: false,
-      decisions,
-      progresses
+      sortDirty: false
     }
   },
   computed: {
@@ -211,6 +183,9 @@ export default {
     isGlobal() {
       return demandState.global
     },
+    canSort() {
+      return this.isGlobal || demandState.formSort
+    },
     filtersActive() {
       return !!this.keyword.trim() || !!this.statusFilter
     },
@@ -218,7 +193,7 @@ export default {
       return (
         this.isHome &&
         this.logged &&
-        this.isGlobal &&
+        this.canSort &&
         !this.filtersActive &&
         !this.loading &&
         !this.sortSaving &&
@@ -239,8 +214,6 @@ export default {
       try {
         this.forms = (await listForms()).data || []
         this.sortDirty = false
-        if (this.logged && this.isHome)
-          this.recent = (await listRequests({ scope: 'mine', page: 1, size: 5 })).data.rows
       } catch (e) {
         this.error = e.msg || '暂时无法加载收集单，请重试。'
       } finally {
@@ -296,7 +269,15 @@ export default {
         if (!this.expired(form)) this.write(form)
         return
       }
-      this.$router.push('/demand/pending')
+      // 有管理/经办授权时进入需求台账对应收集单，否则回到待我处理。
+      if (form.canManage || form.canHandle || demandState.global) {
+        this.$router.push({
+          path: '/demand/publications',
+          query: { tab: 'requirements', form: form.formKey }
+        })
+      } else {
+        this.$router.push('/demand/pending')
+      }
     },
     write(form) {
       this.$router.push(`/s/${form.formKey}`)
@@ -336,35 +317,13 @@ export default {
 .is-sortable .demand-card {
   cursor: move;
 }
-.recent-section {
-  margin-top: 36px;
-}
-.recent-section h2 {
-  font-size: 18px;
-  font-weight: 500;
-}
-.recent-list {
-  display: grid;
-}
-.recent-item {
-  padding: 16px 0;
-  border-bottom: 1px solid #ebeef5;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  cursor: pointer;
-}
-.recent-item > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .collection-required-tip {
   margin: 6px 0 0;
   font-size: 12px;
 }
 @media (max-width: 767px) {
-  .recent-item {
-    flex-direction: column;
+  .demand-sort-bar .demand-muted {
+    display: none;
   }
 }
 </style>

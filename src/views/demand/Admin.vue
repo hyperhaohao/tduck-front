@@ -1,30 +1,10 @@
 <template>
   <section class="demand-page" v-loading="loading">
     <template v-if="allowed"
-      ><div class="demand-title-row">
-        <div>
-          <h1>{{ mode === 'admin' ? '后台管理' : '单据管理' }}</h1>
-          <p class="demand-subtitle">
-            {{
-              mode === 'admin'
-                ? '全局管理员查看全部收集单与需求总表，并维护平台权限；用户管理在侧栏单独进入。'
-                : '管理本人创建或获授权的收集单：处理需求、维护成员与配置。新建与设计发布需平台“单据管理”能力。'
-            }}
-          </p>
-        </div>
-        <div class="admin-actions">
-          <el-button v-if="isGlobal && mode === 'admin'" @click="openRecycle">全局回收站</el-button
-          ><el-button v-if="isGlobal && mode === 'admin'" @click="openRoles">{{
-            permissionApi ? '平台权限授权' : '后台管理员授权'
-          }}</el-button
-          ><el-button v-if="canCreate" type="primary" icon="el-icon-plus" @click="createVisible = true"
-            >新建收集单</el-button
-          >
-        </div>
-      </div>
-      <el-tabs v-model="tab"
-        ><el-tab-pane v-if="canDocument" label="收集单管理" name="forms"
-          ><div class="demand-toolbar">
+      ><h1 class="demand-sr-title">{{ mode === 'admin' ? '后台管理' : '单据管理' }}</h1>
+      <template v-if="canDocument">
+        <template v-if="!selected">
+          <div class="demand-toolbar">
             <div class="demand-pill-group" role="group" aria-label="按状态筛选收集单">
               <button
                 v-for="item in statusOptions"
@@ -40,6 +20,15 @@
             <div class="demand-toolbar-end">
               <el-input v-model="keyword" placeholder="搜索收集单" clearable prefix-icon="el-icon-search" />
               <el-button v-if="isGlobal && mode === 'admin'" @click="$router.push('/project/my')">原表单后台</el-button>
+            </div>
+            <div class="admin-actions">
+              <el-button v-if="isGlobal && mode === 'admin'" @click="openRecycle">全局回收站</el-button
+              ><el-button v-if="isGlobal && mode === 'admin'" @click="openRoles">{{
+                permissionApi ? '平台权限授权' : '后台管理员授权'
+              }}</el-button
+              ><el-button v-if="canCreate" type="primary" icon="el-icon-plus" @click="createVisible = true"
+                >新建收集单</el-button
+              >
             </div>
           </div>
           <div class="admin-form-list demand-card-grid">
@@ -91,18 +80,18 @@
               </div>
               <div class="demand-card-actions">
                 <div class="demand-card-actions-main admin-card-actions">
-                  <el-button v-if="canCreate" size="mini" class="demand-card-action is-primary" @click="editOriginal(form)"
-                    >设计与发布</el-button
-                  ><el-button v-if="form.canManage" size="mini" class="demand-card-action is-secondary" @click="openConfig(form)"
-                    >收集配置</el-button
-                  ><el-button v-if="form.canManage" size="mini" class="demand-card-action is-secondary" @click="openMembers(form)"
-                    >成员权限</el-button
-                  ><el-button
+                  <el-button
                     v-if="form.canManage"
                     size="mini"
                     class="demand-card-action is-secondary"
-                    @click="openColumnConfig(form.formKey)"
-                    >显示列设置</el-button
+                    @click="openSettings(form, 'basic')"
+                    >权限与设置</el-button
+                  ><el-button
+                    v-if="canCreate"
+                    size="mini"
+                    class="demand-card-action is-primary"
+                    @click="editOriginal(form)"
+                    >设计与发布</el-button
                   >
                 </div>
                 <el-dropdown
@@ -116,6 +105,7 @@
                     <i class="el-icon-more" aria-hidden="true" />
                   </button>
                   <el-dropdown-menu slot="dropdown" class="demand-card-more-menu" role="menu">
+                    <el-dropdown-item command="requirements" role="menuitem">查看需求</el-dropdown-item>
                     <el-dropdown-item
                       v-if="form.visibility"
                       :command="form.voided ? 'restore' : 'void'"
@@ -123,7 +113,12 @@
                       :class="form.voided ? '' : 'is-warning'"
                       >{{ form.voided ? '恢复' : '作废' }}</el-dropdown-item
                     >
-                    <el-dropdown-item command="delete" role="menuitem" class="is-danger" divided
+                    <el-dropdown-item
+                      v-if="isGlobal"
+                      command="delete"
+                      role="menuitem"
+                      class="is-danger"
+                      divided
                       >删除</el-dropdown-item
                     >
                   </el-dropdown-menu>
@@ -131,186 +126,631 @@
               </div>
             </article>
           </div>
-          <el-empty v-if="!filtered.length" description="暂无收集单，请先新建" /></el-tab-pane
-        ><el-tab-pane v-if="canDocument" label="需求总表与公示审核" name="table"
-          ><template v-if="!selectedTableFormKey">
-            <div class="demand-toolbar">
-              <el-input
-                v-model="tableFormKeyword"
-                placeholder="搜索收集单"
-                clearable
-                prefix-icon="el-icon-search"
-              /><el-button icon="el-icon-download" :loading="exporting" @click="exportTable"
-                >导出全部</el-button
+          <el-empty v-if="!filtered.length" description="暂无收集单，请先新建" />
+        </template>
+        <template v-else>
+          <div class="collection-admin-head">
+            <el-button class="demand-back" type="text" icon="el-icon-back" @click="closeSettings"
+              >返回收集单</el-button
+            >
+            <div class="collection-admin-title">
+              <h2>{{ plain(selected.name) }}</h2>
+              <div class="demand-tags collection-admin-tags">
+                <el-tag v-if="selected.voided" size="small" type="danger">已作废</el-tag>
+                <el-tag
+                  v-else
+                  size="small"
+                  :type="formStatus(selected).key === 'live' ? 'success' : 'info'"
+                  >{{ formStatus(selected).text }}</el-tag
+                >
+                <el-tag v-if="selected.collectOnly" size="small" type="info">只收集</el-tag>
+                <el-tag v-if="selected.visibility === 'SELECTED'" size="small" type="warning"
+                  >指定人员</el-tag
+                >
+              </div>
+            </div>
+            <div class="collection-admin-actions">
+              <el-button v-if="canCreate" size="small" @click="editOriginal(selected)"
+                >设计与发布</el-button
+              >
+              <el-button v-if="selected.canManage" size="small" @click="toggleVoid(selected)">{{
+                selected.voided ? '恢复收集单' : '作废收集单'
+              }}</el-button>
+              <el-button
+                v-if="isGlobal && selected.canManage"
+                size="small"
+                type="danger"
+                plain
+                @click="deleteCollection(selected)"
+                >删除收集单</el-button
               >
             </div>
-            <form-overview
-              :items="filteredTableForms"
-              :loading="tableFormsLoading"
-              action-text="查看需求"
-              total-label="需求"
-              settings-text="显示列设置"
-              empty-text="暂无需求"
-              @select="selectTableForm"
-              @settings="openColumnConfig($event.formKey)"
-            />
-          </template>
-          <template v-else>
-            <el-button class="demand-back" type="text" icon="el-icon-back" @click="backToTableForms"
-              >全部收集单</el-button
-            >
-            <h2 class="form-heading">{{ selectedTableFormName }}</h2>
-            <el-radio-group v-model="tableStatus" size="small" class="demand-status-tabs" @change="statusTableChanged"
-              ><el-radio-button label="all">全部</el-radio-button
-              ><el-radio-button label="open">未完结</el-radio-button
-              ><el-radio-button label="closed">已完结</el-radio-button></el-radio-group
-            >
-            <div class="demand-toolbar">
-              <el-input
-                v-model="tableKeyword"
-                placeholder="搜索需求"
-                clearable
-                @keyup.enter.native="searchTable"
-              /><el-button type="primary" @click="searchTable">查询</el-button
-              ><el-button icon="el-icon-setting" @click="openColumnConfig(selectedTableFormKey)">显示列设置</el-button
-              ><el-button icon="el-icon-download" :loading="exporting" @click="exportTable"
-                >导出本收集单</el-button
-              ><template v-if="selectedTableFormManage"
-                ><el-button icon="el-icon-plus" @click="openEntry">录入</el-button
-                ><el-button icon="el-icon-upload2" @click="openImport">批量导入</el-button></template
-              >
-            </div>
-            <el-table
-              class="demand-list-desktop demand-table-compact"
-              :data="rows"
-              empty-text="暂无需求"
-              @row-click="openDetail"
-              ><el-table-column label="需求" :width="roomy ? 360 : null" min-width="150"
-                ><template slot-scope="s"
-                  ><div class="request-title" :title="s.row.title">
-                    {{ s.row.title }}
-                    <el-tag v-if="s.row.collectOnly && s.row.unread" type="danger" size="mini">未读</el-tag>
-                    <template v-if="s.row.collectOnly">
-                      <el-tag type="info" size="mini">只收集</el-tag>
-                    </template>
-                    <template v-else>
-                      <el-tag v-if="s.row.approvalStatus === 'PENDING'" type="warning" size="mini">待审批</el-tag>
-                      <el-tag v-else-if="s.row.approvalStatus === 'REJECTED'" type="danger" size="mini">已驳回</el-tag>
-                      <el-tag v-else-if="s.row.publicationPublished" type="success" size="mini">已公示</el-tag>
-                      <el-tag v-else-if="s.row.publicationArchived" type="info" size="mini">已归档</el-tag>
-                      <el-tag v-else-if="s.row.publicationSkipped" type="info" size="mini">不公示</el-tag>
-                      <el-tag v-else-if="s.row.decision !== 'REJECTED' && s.row.progress !== 'COMPLETED'" type="warning" size="mini">待公示</el-tag>
-                      <el-tag v-if="s.row.followupPending" type="warning" size="mini">追问</el-tag>
-                    </template>
+          </div>
+          <el-tabs v-model="activeTab" class="collection-admin-tabs" @tab-click="onTabClick">
+            <el-tab-pane label="基本设置" name="basic">
+              <div class="collection-tab-body">
+                <el-form v-if="selected" label-position="top" class="collection-config-form">
+                  <el-form-item label="收集说明"
+                    ><el-input v-model="config.summary" type="textarea" :rows="3" maxlength="2000"
+                  /></el-form-item>
+                  <el-form-item label="填报范围"
+                    ><el-radio-group v-model="config.visibility" @change="visibilityChanged"
+                      ><el-radio label="LOGIN">全体登录用户</el-radio
+                      ><el-radio label="SELECTED">指定人员</el-radio></el-radio-group
+                    >
+                  </el-form-item>
+                  <el-form-item label="只收集"
+                    ><el-switch v-model="config.collectOnly" />
+                    <p class="demand-muted">
+                      只收集信息，不进入回复、采纳和公示；未读时进入待我处理，已读后移出。
+                    </p></el-form-item
+                  >
+                  <el-form-item label="允许匿名填写"
+                    ><el-switch
+                      v-model="config.allowAnonymous"
+                      :disabled="
+                        config.visibility === 'SELECTED' || config.approvalMode !== 'NONE'
+                      "
+                    />
+                    <p class="demand-muted">
+                      默认登录填写；指定人员或开启审批的收集单不能开放匿名。
+                    </p></el-form-item
+                  >
+                  <el-form-item label="审批方式"
+                    ><el-radio-group v-model="config.approvalMode" @change="approvalModeChanged"
+                      ><el-radio label="NONE">不审批</el-radio
+                      ><el-radio label="DIRECT">直属主管审批</el-radio
+                      ><el-radio label="HIERARCHY">逐级审批</el-radio></el-radio-group
+                    >
+                    <p class="demand-muted">
+                      不审批：提交后直接进入单据处理。直属主管：只审批填报人直属部门，任一名主管通过即可。逐级审批：从填报人部门逐级向上，每级任一名主管通过；无主管的部门自动跳过。开启审批后匿名将自动关闭；开启主管审批后，各部门主管默认可在需求台账只读查看本部门及下级部门提交的需求。
+                    </p></el-form-item
+                  >
+                  <el-form-item label="截止时间"
+                    ><el-date-picker
+                      v-model="config.endTime"
+                      type="datetime"
+                      value-format="yyyy-MM-dd HH:mm:ss"
+                      placeholder="不设置则长期有效"
+                      style="width: 100%"
+                  /></el-form-item>
+                  <el-form-item label="向首页开放"
+                    ><el-switch v-model="config.published" />
+                    <p class="demand-muted">
+                      须同时在原表单设计器的“发布”页发布，才会进入员工可见列表。
+                    </p></el-form-item
+                  >
+                  <div class="collection-save-bar">
+                    <el-button type="primary" :loading="saving" @click="saveConfig"
+                      >保存设置</el-button
+                    >
                   </div>
-                  <small class="demand-muted request-meta" :title="tableMeta(s.row)">{{
-                    tableMeta(s.row)
-                  }}</small></template
-                  ></el-table-column
-              ><el-table-column
-                v-for="col in tableColumns"
-                v-if="col.key !== 'title'"
-                :key="col.key"
-                :prop="tableColumnProp(col.key)"
-                :label="col.label"
-                :width="tableColumnWidth(col.key)"
-                :min-width="col.type === 'FIELD' ? 120 : null"
-                :class-name="['decision', 'progress', 'submitterName', 'handlerName'].includes(col.key) ? 'nowrap-cell' : null"
-                show-overflow-tooltip
-                ><template slot-scope="s"
-                  ><template v-if="col.type === 'FIELD'">{{ tableFieldValue(s.row, col.key) }}</template
-                  ><template v-else-if="col.key === 'decision'">{{
-                    s.row.collectOnly
-                      ? '只收集'
-                      : s.row.approvalStatus === 'REJECTED'
-                        ? '已驳回'
-                        : decisions[s.row.decision]
-                  }}</template
-                  ><template v-else-if="col.key === 'progress'">{{
-                    s.row.collectOnly ? '—' : progresses[s.row.progress]
-                  }}</template
-                  ><template v-else-if="col.key === 'createTime'">{{ date(s.row.createTime) }}</template
-                  ><template v-else-if="col.key === 'replyTime'">{{ date(s.row.replyTime) }}</template
-                  ><template v-else-if="col.key === 'department'">{{ s.row.departmentText }}</template
-                  ><template v-else>{{ s.row[col.key] }}</template></template
-                ></el-table-column
-              
-              ><el-table-column label="操作" width="140"
-                ><template slot-scope="s"
-                  ><el-button type="text" @click.stop="openDetail(s.row)">{{ s.row.collectOnly ? '查看' : '分派 / 公示' }}</el-button
+                </el-form>
+              </div>
+            </el-tab-pane>
+            <el-tab-pane label="轮次与必填" name="rounds">
+              <div class="collection-tab-body">
+                <el-form
+                  v-if="selected"
+                  v-loading="requiredLoading"
+                  label-position="top"
+                  class="collection-config-form"
+                >
+                  <el-form-item label="轮次模式"
+                    ><el-radio-group v-model="config.roundMode"
+                      ><el-radio label="SINGLE">不启用轮次</el-radio
+                      ><el-radio label="PERIODIC">周期</el-radio></el-radio-group
+                    >
+                    <p class="demand-muted">
+                      不启用轮次时以整单截止时间为准；周期会按锚点自动开启下一轮。
+                    </p></el-form-item
+                  >
+                  <el-form-item v-if="config.roundMode === 'PERIODIC'" label="周期"
+                    ><el-radio-group v-model="config.roundPeriod" @change="roundPeriodChanged"
+                      ><el-radio label="DAILY">每天</el-radio
+                      ><el-radio label="WEEKLY">每周</el-radio
+                      ><el-radio label="MONTH">每月</el-radio
+                      ><el-radio label="QUARTER">每季度</el-radio></el-radio-group
+                    ></el-form-item
+                  >
+                  <el-form-item
+                    v-if="config.roundMode === 'PERIODIC' && config.roundPeriod === 'WEEKLY'"
+                    label="每周几"
+                    ><el-select v-model="config.roundDay" style="width: 100%"
+                      ><el-option
+                        v-for="day in weekDays"
+                        :key="day.value"
+                        :label="day.label"
+                        :value="day.value" /></el-select
+                  ></el-form-item>
+                  <el-form-item
+                    v-if="
+                      config.roundMode === 'PERIODIC' &&
+                      (config.roundPeriod === 'MONTH' || config.roundPeriod === 'QUARTER')
+                    "
+                    label="周期锚点"
+                    ><el-radio-group v-model="config.roundAnchorDirection"
+                      ><el-radio label="START">从周期开始</el-radio
+                      ><el-radio label="END">从周期结束倒数</el-radio
+                      ><el-radio label="NONE">不指定（沿用原周期）</el-radio></el-radio-group
+                    ><el-input-number
+                      v-if="config.roundAnchorDirection !== 'NONE'"
+                      v-model="config.roundAnchorDay"
+                      :min="1"
+                      :max="config.roundPeriod === 'QUARTER' ? 90 : 31"
+                      :controls="false"
+                      style="width: 100px; margin-left: 10px" /><span
+                      v-if="config.roundAnchorDirection !== 'NONE'"
+                      class="demand-muted"
+                      style="margin-left: 6px"
+                      >天（1=第一天/最后一天）</span
+                    ></el-form-item
+                  >
+                  <el-form-item v-if="config.roundMode === 'PERIODIC'" label="本轮截止"
+                    ><p class="demand-muted">
+                      按周期锚点自动计算，不单独填写。
+                    </p></el-form-item
+                  >
+                  <el-form-item v-if="config.roundMode !== 'NONE'" label="提醒方式"
+                    ><el-radio-group v-model="config.reminderMode"
+                      ><el-radio label="NONE">不提醒</el-radio
+                      ><el-radio label="DEFAULT">截止前提醒</el-radio
+                      ><el-radio label="STRONG">每日提醒</el-radio></el-radio-group
+                    ></el-form-item
+                  >
+                  <el-divider content-position="left">必填</el-divider>
+                  <div class="member-required-panel">
+                    <div class="member-required-head">
+                      <el-checkbox
+                        v-model="requiredRequireMembers"
+                        @change="saveRequireMembers"
+                        >可填报成员全部必填</el-checkbox
+                      >
+                      <span class="demand-muted">
+                        「必填」列在「成员与权限」页签勾选；成员名单与完成情况见「必填统计」页签。
+                      </span>
+                    </div>
+                  </div>
+                  <div class="collection-save-bar">
+                    <el-button type="primary" :loading="saving" @click="saveConfig"
+                      >保存设置</el-button
+                    >
+                  </div>
+                </el-form>
+              </div>
+            </el-tab-pane>
+            <el-tab-pane label="必填统计" name="required">
+              <div
+                v-if="selected"
+                v-loading="requiredLoading"
+                class="collection-tab-body required-stats-tab"
+              >
+                <div class="required-stats-head">
+                  <div class="required-stats-meta">
+                    <p class="demand-muted">
+                      轮次：{{ roundModeText }}；本轮截止：{{ requiredEndText }}；提醒：{{
+                        reminderText
+                      }}
+                    </p>
+                    <p class="demand-muted">
+                      手动提醒会写入站内消息，并按钉钉推送设置同步发送「待填报提醒」；同一成员同一轮每日仅一次，自动提醒不受影响。
+                    </p>
+                  </div>
+                  <div class="required-stats-actions">
+                    <el-button
+                      size="small"
+                      icon="el-icon-refresh"
+                      :loading="requiredLoading"
+                      @click="loadRequired"
+                      >刷新</el-button
+                    >
+                    <el-button
+                      type="primary"
+                      size="small"
+                      icon="el-icon-bell"
+                      :loading="remindingAll"
+                      :disabled="!canRemindAll"
+                      @click="remindAllPending"
+                      >一键提醒未提交（{{ requiredStats.pending }}）</el-button
+                    >
+                  </div>
+                </div>
+                <p class="required-stats-summary">
+                  必填 {{ requiredStats.total }} · 已提交 {{ requiredStats.submitted }} · 未提交
+                  {{ requiredStats.pending }} · 匿名提交 {{ requiredStats.anonymous
+                  }}（匿名不计入完成）
+                </p>
+                <div class="member-required-table-wrap">
+                  <el-table :data="requiredMembers" size="mini" empty-text="本轮暂无必填人">
+                    <el-table-column prop="name" label="姓名" min-width="90" />
+                    <el-table-column
+                      prop="departments"
+                      label="部门"
+                      min-width="120"
+                      show-overflow-tooltip
+                    />
+                    <el-table-column label="来源" min-width="110">
+                      <template slot-scope="s">{{ sourceText(s.row.sources) }}</template>
+                    </el-table-column>
+                    <el-table-column label="状态" width="80">
+                      <template slot-scope="s">
+                        <el-tag size="mini" :type="s.row.submitted ? 'success' : 'warning'">{{
+                          s.row.submitted ? '已提交' : '未提交'
+                        }}</el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="操作" width="96" align="center">
+                      <template slot-scope="s">
+                        <el-button
+                          v-if="!s.row.submitted"
+                          type="text"
+                          size="mini"
+                          :loading="remindingUserId === String(s.row.userId)"
+                          :disabled="!!s.row.remindedToday || remindingAll"
+                          @click="remindOne(s.row)"
+                          >{{ s.row.remindedToday ? '今日已提醒' : '提醒' }}</el-button
+                        >
+                        <span v-else class="demand-muted">—</span>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </div>
+              </div>
+            </el-tab-pane>
+            <el-tab-pane label="成员与权限" name="members">
+              <div v-if="selected" v-loading="memberLoading" class="collection-tab-body">
+                <p class="demand-muted">
+                  填报、经办与管理权限分别授予，可同时拥有；「管理」即可管理/可公示。查看权限按本部门或全部需求只读查看，「仅主管」只授予部门主管。启用主管审批的收集单，部门主管默认只读查看本部门（含下级）需求，改回不审批后自动收回；此处「查看」用于额外授权或扩大范围。下表同时列出成员与部门授权，类型列区分，全选与一键保存对两类同时生效。成员与部门授权取并集，部门授权默认包含下级部门。创建人默认是单据管理员；单据管理员可在待我处理查看本收集单全部未办结需求，并分派、公示、跳过公示、代填处理结果。每个收集单至少保留一名有效单据管理员。
+                </p>
+                <div class="member-combo">
+                  <el-popover
+                    ref="memberPopover"
+                    v-model="comboVisible"
+                    trigger="manual"
+                    placement="bottom-start"
+                    :width="comboPanelWidth"
+                    :visible-arrow="false"
+                    popper-class="member-tree-popper"
+                    @show="syncComboPanelWidth"
+                  >
+                    <div class="member-tree-panel" @keydown.esc.stop="closeCombo">
+                      <el-tree
+                        ref="memberTree"
+                        class="member-tree"
+                        :data="comboTree"
+                        node-key="id"
+                        default-expand-all
+                        :indent="mobile ? 12 : 18"
+                        :filter-node-method="filterComboNode"
+                        empty-text="暂无部门或成员"
+                      >
+                        <template slot-scope="{ data }"
+                          ><div
+                            class="member-tree-row"
+                            :class="['is-' + data.type, { 'is-added': isComboAdded(data) }]"
+                          >
+                            <template v-if="data.type !== 'group'">
+                              <el-tag
+                                size="mini"
+                                :type="data.type === 'department' ? 'success' : 'info'"
+                                >{{ data.type === 'department' ? '部门' : '成员' }}</el-tag
+                              >
+                              <span class="member-tree-name" :title="comboNodeTitle(data)">{{
+                                data.name
+                              }}</span>
+                              <span class="member-tree-hint">{{ comboNodeHint(data) }}</span>
+                              <button
+                                type="button"
+                                class="member-tree-circle"
+                                :class="{ 'is-added': isComboAdded(data) }"
+                                :disabled="isComboAdded(data)"
+                                :aria-label="comboCircleLabel(data)"
+                                @click.stop="addComboNode(data)"
+                              >
+                                <i v-if="isComboAdded(data)" class="el-icon-check" />
+                              </button>
+                            </template>
+                            <template v-else>
+                              <span class="member-tree-name">{{ data.name }}</span>
+                              <span class="member-tree-hint">{{ comboNodeHint(data) }}</span>
+                            </template>
+                          </div></template
+                        >
+                      </el-tree>
+                    </div>
+                    <el-input
+                      slot="reference"
+                      ref="comboInput"
+                      v-model="comboText"
+                      clearable
+                      prefix-icon="el-icon-search"
+                      placeholder="搜索部门或成员，点击圆圈添加"
+                      @focus="openCombo"
+                      @click.native="openCombo"
+                      @keydown.esc.native.stop="closeCombo"
+                    />
+                  </el-popover>
+                  <p class="demand-muted member-combo-tip">
+                    点击部门行展开或收起，点击圆圈加入下表；部门授权默认包含下级部门。
+                  </p>
+                </div>
+                <div class="member-bulk-bar">
+                  <el-checkbox
+                    v-model="selectAllFill"
+                    :indeterminate="fillIndeterminate"
+                    :disabled="!grantRows.length"
+                    >全选可填报</el-checkbox
+                  ><el-checkbox
+                    v-model="selectAllHandle"
+                    :indeterminate="handleIndeterminate"
+                    :disabled="!grantRows.length"
+                    >全选可经办</el-checkbox
+                  ><el-checkbox
+                    v-model="selectAllManage"
+                    :indeterminate="manageIndeterminate"
+                    :disabled="!grantRows.length"
+                    >全选可管理</el-checkbox
+                  ><el-checkbox
+                    v-model="selectAllRequired"
+                    :indeterminate="requiredIndeterminate"
+                    :disabled="!grantRows.length"
+                    >全选必填</el-checkbox
                   ><el-button
-                    v-if="s.row.canManage"
-                    type="text"
-                    class="danger-text"
-                    @click.stop="deleteDemand(s.row)"
-                    >删除</el-button
-                  ></template
-                ></el-table-column
-              ><el-table-column v-if="roomy" />
-              </el-table
-            >
-            <div class="demand-list-mobile">
-              <article
-                v-for="row in rows"
-                :key="row.id"
-                class="demand-card demand-card-compact demand-card-clickable"
-                @click="openDetail(row)"
-              >
-                <div class="demand-card-body">
-                  <div class="demand-card-title-row">
-                    <h3 class="demand-card-title">{{ row.title }}</h3>
+                    type="primary"
+                    :loading="bulkSaving"
+                    :disabled="!grantRows.length"
+                    @click="saveAllGrants"
+                    >一键保存</el-button
+                  >
+                </div>
+                <div class="member-grant-table-wrap">
+                  <el-table
+                    class="demand-table-compact member-grant-table"
+                    :data="grantRows"
+                    :row-key="grantRowKey"
+                    size="mini"
+                    border
+                    :max-height="grantTableMaxHeight"
+                    empty-text="暂无授权，请先添加成员或部门"
+                  >
+                    <el-table-column v-if="!mobile" label="类型" width="50" align="center">
+                      <template slot-scope="s">
+                        <el-tag
+                          size="mini"
+                          :type="s.row.rowType === 'department' ? 'success' : 'info'"
+                          >{{ s.row.rowType === 'department' ? '部门' : '成员' }}</el-tag
+                        >
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="名称" :min-width="mobile ? 120 : 130">
+                      <template slot-scope="s">
+                        <div class="member-grant-name" :title="grantLabel(s.row)">
+                          <el-tag
+                            v-if="mobile"
+                            size="mini"
+                            :type="s.row.rowType === 'department' ? 'success' : 'info'"
+                            >{{ s.row.rowType === 'department' ? '部门' : '成员' }}</el-tag
+                          ><span class="member-grant-name-text">{{ s.row.name }}</span
+                          ><span
+                            v-if="s.row.rowType === 'department' && !mobile"
+                            class="demand-muted member-grant-count"
+                            >（含下级 {{ Number(s.row.memberCount || 0) }} 人）</span
+                          >
+                        </div>
+                        <div v-if="mobile" class="member-grant-flags">
+                          <el-checkbox
+                            v-model="s.row.canFill"
+                            :disabled="s.row.required"
+                            :aria-label="s.row.name + '可填报'"
+                            >填报</el-checkbox
+                          >
+                          <el-checkbox
+                            v-model="s.row.canHandle"
+                            :aria-label="s.row.name + '可经办'"
+                            >经办</el-checkbox
+                          >
+                          <el-checkbox
+                            v-model="s.row.canManage"
+                            :aria-label="s.row.name + '可管理/可公示'"
+                            >管理</el-checkbox
+                          >
+                          <el-checkbox
+                            v-model="s.row.required"
+                            :aria-label="s.row.name + '必填'"
+                            @change="onRequiredChange(s.row, $event)"
+                            >必填</el-checkbox
+                          >
+                          <div class="member-grant-view">
+                            <el-select
+                              v-model="s.row.viewScope"
+                              size="mini"
+                              class="member-view-select"
+                              :aria-label="s.row.name + '查看范围'"
+                              ><el-option label="不可查看" value="NONE" /><el-option
+                                label="本部门"
+                                value="DEPT" /><el-option
+                                label="全部"
+                                value="ALL"
+                            /></el-select>
+                            <el-checkbox
+                              v-if="s.row.rowType === 'department'"
+                              v-model="s.row.viewLeaderOnly"
+                              :disabled="s.row.viewScope === 'NONE'"
+                              :aria-label="s.row.name + '仅部门主管'"
+                              >仅主管</el-checkbox
+                            >
+                          </div>
+                        </div>
+                      </template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="填报" width="52" align="center">
+                      <template slot-scope="s"
+                        ><el-checkbox
+                          v-model="s.row.canFill"
+                          :disabled="s.row.required"
+                          :aria-label="s.row.name + '可填报'"
+                      /></template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="经办" width="52" align="center">
+                      <template slot-scope="s"
+                        ><el-checkbox
+                          v-model="s.row.canHandle"
+                          :aria-label="s.row.name + '可经办'"
+                      /></template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="管理" width="52" align="center">
+                      <template slot-scope="s"
+                        ><el-checkbox
+                          v-model="s.row.canManage"
+                          :aria-label="s.row.name + '可管理/可公示'"
+                      /></template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="必填" width="52" align="center">
+                      <template slot-scope="s"
+                        ><el-checkbox
+                          v-model="s.row.required"
+                          :aria-label="s.row.name + '必填'"
+                          @change="onRequiredChange(s.row, $event)"
+                      /></template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="查看" width="120" align="center">
+                      <template slot-scope="s">
+                        <el-select
+                          v-model="s.row.viewScope"
+                          size="mini"
+                          class="member-view-select"
+                          :aria-label="s.row.name + '查看范围'"
+                          ><el-option label="不可查看" value="NONE" /><el-option
+                            label="本部门"
+                            value="DEPT" /><el-option
+                            label="全部"
+                            value="ALL"
+                        /></el-select>
+                        <el-checkbox
+                          v-if="s.row.rowType === 'department'"
+                          v-model="s.row.viewLeaderOnly"
+                          :disabled="s.row.viewScope === 'NONE'"
+                          class="member-view-leader"
+                          :aria-label="s.row.name + '仅部门主管'"
+                          >仅主管</el-checkbox
+                        >
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="操作" :width="mobile ? 60 : 90" align="center">
+                      <template slot-scope="s">
+                        <div class="member-grant-actions">
+                          <el-button
+                            type="text"
+                            size="mini"
+                            :loading="saving"
+                            @click="saveGrantRow(s.row)"
+                            >保存</el-button
+                          ><el-button
+                            type="text"
+                            size="mini"
+                            class="danger-text"
+                            :loading="saving"
+                            @click="removeGrantRow(s.row)"
+                            >移除</el-button
+                          >
+                        </div>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </div>
+                <div class="department-tools">
+                  <span class="demand-muted">部门授权默认包含下级部门；成员数按在职账户统计。</span>
+                  <el-button v-if="isGlobal" type="text" @click="openDepartmentImport"
+                    >导入部门目录</el-button
+                  >
+                </div>
+              </div>
+            </el-tab-pane>
+            <el-tab-pane label="处理时限" name="deadline">
+              <div class="collection-tab-body">
+                <el-form v-if="selected" label-position="top" class="collection-config-form">
+                  <el-form-item label="默认处理天数"
+                    ><el-input-number
+                      v-model="config.handleDays"
+                      :min="1"
+                      :max="365"
+                      :controls="false"
+                      placeholder="不预填"
+                      style="width: 160px"
+                    />
+                    <p class="demand-muted">
+                      分派经办人时自动带出「当前时间 + 天数」作为处理时限，留空则不预填；分派时仍可单独修改。
+                    </p></el-form-item
+                  >
+                  <el-form-item label="临期提醒阈值（小时）"
+                    ><el-input-number
+                      v-model="config.dueWarnHours"
+                      :min="1"
+                      :max="720"
+                      :controls="false"
+                      style="width: 160px"
+                    />
+                    <p class="demand-muted">
+                      距处理时限不足该小时数时标记「临期」并提醒经办人。
+                    </p></el-form-item
+                  >
+                  <el-form-item label="时限自动提醒"
+                    ><el-radio-group v-model="config.handleReminderMode"
+                      ><el-radio label="DEFAULT">每日提醒临期与超期</el-radio
+                      ><el-radio label="NONE">不自动提醒</el-radio></el-radio-group
+                    >
+                    <p class="demand-muted">
+                      只提醒经办人本人；单据管理员可在需求详情手动催办，延期由经办人申请、单据管理员审批。
+                    </p></el-form-item
+                  >
+                  <div class="collection-save-bar">
+                    <el-button type="primary" :loading="saving" @click="saveConfig"
+                      >保存设置</el-button
+                    >
                   </div>
-                  <p class="demand-card-kicker">{{ tableMeta(row) }}</p>
-                  <p class="demand-card-line">{{ row.submitterName }} · {{ row.handlerName || '待分派' }}</p>
-                  <p class="demand-card-time">提报 {{ date(row.createTime) }}</p>
-                  <div class="demand-tags demand-card-tags">
-                    <template v-if="row.collectOnly">
-                      <el-tag v-if="row.unread" size="small" type="danger">未读</el-tag>
-                      <el-tag size="small" type="info">只收集</el-tag>
-                    </template>
-                    <template v-else>
-                      <el-tag v-if="row.approvalStatus === 'PENDING'" type="warning" size="small">待审批</el-tag>
-                      <el-tag v-else-if="row.approvalStatus === 'REJECTED'" type="danger" size="small">已驳回</el-tag>
-                      <el-tag v-if="row.approvalStatus !== 'REJECTED'" size="small">{{ decisions[row.decision] }}</el-tag
-                      ><el-tag v-if="row.publicationPublished" type="success" size="small">已公示</el-tag
-                      ><el-tag v-else-if="row.publicationArchived" type="info" size="small">已归档</el-tag
-                      ><el-tag v-else-if="row.publicationSkipped" type="info" size="small">不公示</el-tag
-                      ><el-tag v-else-if="row.approvalStatus !== 'REJECTED'" type="warning" size="small">待公示</el-tag
-                      ><el-tag v-if="row.followupPending" type="warning" size="small">追问</el-tag>
-                    </template>
+                </el-form>
+              </div>
+            </el-tab-pane>
+            <el-tab-pane label="显示列" name="columns">
+              <div class="collection-tab-body">
+                <demand-column-config-panel
+                  v-if="selected && activeTab === 'columns'"
+                  :form-key="selected.formKey"
+                  :form-name="plain(selected.name)"
+                  @saved="afterColumnSaved"
+                />
+              </div>
+            </el-tab-pane>
+            <el-tab-pane label="需求与公示" name="data">
+              <div v-if="selected" class="collection-tab-body collection-data-tab">
+                <div class="collection-data-stats">
+                  <div class="collection-data-stat">
+                    <strong>{{ Number(selected.demandCount || 0) }}</strong>
+                    <span>需求总数</span>
+                  </div>
+                  <div class="collection-data-stat">
+                    <strong>{{ formStatus(selected).text }}</strong>
+                    <span>当前状态</span>
+                  </div>
+                  <div class="collection-data-stat">
+                    <strong>{{
+                      selected.visibility === 'SELECTED' ? '指定人员' : '全体登录用户'
+                    }}</strong>
+                    <span>填报范围</span>
                   </div>
                 </div>
-                <div class="demand-card-actions">
-                  <div class="demand-card-actions-main">
-                    <el-button
-                      size="mini"
-                      class="demand-card-action is-primary"
-                      @click.stop="openDetail(row)"
-                      >{{ row.collectOnly ? '查看' : '分派 / 公示' }}</el-button
-                    >
-                    <el-button
-                      v-if="row.canManage"
-                      size="mini"
-                      type="text"
-                      class="danger-text"
-                      @click.stop="deleteDemand(row)"
-                      >删除</el-button
-                    >
-                  </div>
+                <p class="demand-muted">
+                  需求明细、公示、录入和批量导入在需求台账中处理；这里只提供入口。
+                </p>
+                <div class="collection-data-actions">
+                  <el-button type="primary" @click="openRequirements(selected)">全部需求</el-button>
+                  <el-button @click="openPublications(selected)">已公示</el-button>
                 </div>
-              </article>
-              <el-empty v-if="!rows.length" description="暂无需求" />
-            </div>
-            <el-pagination
-              :current-page.sync="page"
-              :page-size="20"
-              :total="total"
-              layout="total, prev, pager, next"
-              :pager-count="5"
-              @current-change="loadTable"
-            />
-          </template></el-tab-pane
-        ></el-tabs>
+              </div>
+            </el-tab-pane>
+          </el-tabs>
+        </template>
+      </template>
       <el-dialog title="新建需求收集单" :visible.sync="createVisible" :width="dialogWidth" :close-on-click-modal="false"
         ><el-form label-position="top"
           ><el-form-item label="收集单名称"><el-input v-model="createForm.name" maxlength="100" /></el-form-item
@@ -372,379 +812,6 @@
           <el-button type="primary" :loading="departmentImportSaving" @click="importDepartmentTree">导入</el-button>
         </span>
       </el-dialog>
-      <el-drawer title="收集配置" :visible.sync="configVisible" :size="drawerWidth" custom-class="demand-detail-drawer"
-        ><el-form v-if="selected" label-position="top"
-          ><h3>{{ plain(selected.name) }}</h3>
-          <el-form-item label="收集说明"
-            ><el-input v-model="config.summary" type="textarea" :rows="3" maxlength="2000" /></el-form-item
-          ><el-form-item label="填报范围"
-            ><el-radio-group v-model="config.visibility" @change="visibilityChanged"
-              ><el-radio label="LOGIN">全体登录用户</el-radio
-              ><el-radio label="SELECTED">指定人员</el-radio></el-radio-group
-            ></el-form-item
-          ><el-form-item label="只收集"
-            ><el-switch v-model="config.collectOnly" />
-            <p class="demand-muted">只收集信息，不进入回复、采纳和公示；未读时进入待我处理，已读后移出。</p></el-form-item
-          ><el-form-item label="允许匿名填写"
-            ><el-switch
-              v-model="config.allowAnonymous"
-              :disabled="config.visibility === 'SELECTED' || config.approvalMode !== 'NONE'" />
-            <p class="demand-muted">默认登录填写；指定人员或开启审批的收集单不能开放匿名。</p></el-form-item
-          ><el-form-item label="审批方式"
-            ><el-radio-group v-model="config.approvalMode" @change="approvalModeChanged"
-              ><el-radio label="NONE">不审批</el-radio
-              ><el-radio label="DIRECT">直属主管审批</el-radio
-              ><el-radio label="HIERARCHY">逐级审批</el-radio></el-radio-group
-            >
-            <p class="demand-muted">
-              不审批：提交后直接进入单据处理。直属主管：只审批填报人直属部门，任一名主管通过即可。逐级审批：从填报人部门逐级向上，每级任一名主管通过；无主管的部门自动跳过。开启审批后匿名将自动关闭。
-            </p></el-form-item
-          ><el-form-item label="截止时间"
-            ><el-date-picker
-              v-model="config.endTime"
-              type="datetime"
-              value-format="yyyy-MM-dd HH:mm:ss"
-              placeholder="不设置则长期有效"
-              style="width: 100%" /></el-form-item
-          ><el-form-item label="轮次模式"
-            ><el-radio-group v-model="config.roundMode"
-              ><el-radio label="SINGLE">不启用轮次</el-radio
-              ><el-radio label="PERIODIC">周期</el-radio></el-radio-group
-            >
-            <p class="demand-muted">不启用轮次时以整单截止时间为准；周期会按锚点自动开启下一轮。</p></el-form-item
-          ><el-form-item v-if="config.roundMode === 'PERIODIC'" label="周期"
-            ><el-radio-group v-model="config.roundPeriod" @change="roundPeriodChanged"
-              ><el-radio label="DAILY">每天</el-radio
-              ><el-radio label="WEEKLY">每周</el-radio
-              ><el-radio label="MONTH">每月</el-radio
-              ><el-radio label="QUARTER">每季度</el-radio></el-radio-group
-            ></el-form-item
-          ><el-form-item
-            v-if="config.roundMode === 'PERIODIC' && config.roundPeriod === 'WEEKLY'"
-            label="每周几"
-            ><el-select v-model="config.roundDay" style="width: 100%"
-              ><el-option v-for="day in weekDays" :key="day.value" :label="day.label" :value="day.value" /></el-select
-          ></el-form-item>
-          <el-form-item
-            v-if="config.roundMode === 'PERIODIC' && (config.roundPeriod === 'MONTH' || config.roundPeriod === 'QUARTER')"
-            label="周期锚点"
-            ><el-radio-group v-model="config.roundAnchorDirection"
-              ><el-radio label="START">从周期开始</el-radio
-              ><el-radio label="END">从周期结束倒数</el-radio
-              ><el-radio label="NONE">不指定（沿用原周期）</el-radio></el-radio-group
-            ><el-input-number
-              v-if="config.roundAnchorDirection !== 'NONE'"
-              v-model="config.roundAnchorDay"
-              :min="1"
-              :max="config.roundPeriod === 'QUARTER' ? 90 : 31"
-              :controls="false"
-              style="width: 100px; margin-left: 10px" /><span
-              v-if="config.roundAnchorDirection !== 'NONE'"
-              class="demand-muted"
-              style="margin-left: 6px"
-              >天（1=第一天/最后一天）</span
-            ></el-form-item
-          ><el-form-item v-if="config.roundMode === 'PERIODIC'" label="本轮截止"
-            ><p class="demand-muted">按周期锚点自动计算，不单独填写。</p></el-form-item
-          ><el-form-item v-if="config.roundMode !== 'NONE'" label="提醒方式"
-            ><el-radio-group v-model="config.reminderMode"
-              ><el-radio label="NONE">不提醒</el-radio
-              ><el-radio label="DEFAULT">截止前提醒</el-radio
-              ><el-radio label="STRONG">每日提醒</el-radio></el-radio-group
-            ></el-form-item
-          ><el-form-item v-if="config.roundMode !== 'NONE'" label="必填人"
-            ><p class="demand-muted">必填人在「成员权限」中按人/部门勾选；也可批量开启可填报成员全部必填。</p></el-form-item
-          ><el-form-item label="向首页开放"
-            ><el-switch v-model="config.published" />
-            <p class="demand-muted">须同时在原表单设计器的“发布”页发布，才会进入员工可见列表。</p></el-form-item
-          ><el-button type="primary" :loading="saving" @click="saveConfig">保存配置</el-button
-          ><el-button icon="el-icon-setting" @click="openColumnConfig(selected.formKey)">显示列设置</el-button></el-form
-        ></el-drawer
-      >
-      <el-drawer
-        title="成员与权限"
-        :visible.sync="membersVisible"
-        :size="memberDrawerWidth"
-        custom-class="demand-detail-drawer"
-        ><template v-if="selected"
-          ><h3>{{ plain(selected.name) }}</h3>
-          <p class="demand-muted">
-            填报、经办与管理权限分别授予，可同时拥有；「管理」即可管理/可公示。查看权限按本部门或全部需求只读查看，「仅主管」只授予部门主管。下表同时列出成员与部门授权，类型列区分，全选与一键保存对两类同时生效。成员与部门授权取并集，部门授权默认包含下级部门。创建人默认是单据管理员；单据管理员可在待我处理查看本收集单全部未办结需求，并分派、公示、跳过公示、代填处理结果。每个收集单至少保留一名有效单据管理员。
-          </p>
-          <div class="member-combo">
-            <el-popover
-              ref="memberPopover"
-              v-model="comboVisible"
-              trigger="manual"
-              placement="bottom-start"
-              :width="comboPanelWidth"
-              :visible-arrow="false"
-              popper-class="member-tree-popper"
-              @show="syncComboPanelWidth"
-            >
-              <div class="member-tree-panel" @keydown.esc.stop="closeCombo">
-                <el-tree
-                  ref="memberTree"
-                  class="member-tree"
-                  :data="comboTree"
-                  node-key="id"
-                  default-expand-all
-                  :indent="mobile ? 12 : 18"
-                  :filter-node-method="filterComboNode"
-                  empty-text="暂无部门或成员"
-                >
-                  <template slot-scope="{ data }"
-                    ><div class="member-tree-row" :class="['is-' + data.type, { 'is-added': isComboAdded(data) }]">
-                      <template v-if="data.type !== 'group'">
-                        <el-tag size="mini" :type="data.type === 'department' ? 'success' : 'info'">{{
-                          data.type === 'department' ? '部门' : '成员'
-                        }}</el-tag>
-                        <span class="member-tree-name" :title="comboNodeTitle(data)">{{ data.name }}</span>
-                        <span class="member-tree-hint">{{ comboNodeHint(data) }}</span>
-                        <button
-                          type="button"
-                          class="member-tree-circle"
-                          :class="{ 'is-added': isComboAdded(data) }"
-                          :disabled="isComboAdded(data)"
-                          :aria-label="comboCircleLabel(data)"
-                          @click.stop="addComboNode(data)"
-                        >
-                          <i v-if="isComboAdded(data)" class="el-icon-check" />
-                        </button>
-                      </template>
-                      <template v-else>
-                        <span class="member-tree-name">{{ data.name }}</span>
-                        <span class="member-tree-hint">{{ comboNodeHint(data) }}</span>
-                      </template>
-                    </div></template
-                  >
-                </el-tree>
-              </div>
-              <el-input
-                slot="reference"
-                ref="comboInput"
-                v-model="comboText"
-                clearable
-                prefix-icon="el-icon-search"
-                placeholder="搜索部门或成员，点击圆圈添加"
-                @focus="openCombo"
-                @click.native="openCombo"
-                @keydown.esc.native.stop="closeCombo"
-              />
-            </el-popover>
-            <p class="demand-muted member-combo-tip">点击部门行展开或收起，点击圆圈加入下表；部门授权默认包含下级部门。</p>
-          </div>
-          <div class="member-bulk-bar">
-            <el-checkbox v-model="selectAllFill" :indeterminate="fillIndeterminate" :disabled="!grantRows.length"
-              >全选可填报</el-checkbox
-            ><el-checkbox v-model="selectAllHandle" :indeterminate="handleIndeterminate" :disabled="!grantRows.length"
-              >全选可经办</el-checkbox
-            ><el-checkbox v-model="selectAllManage" :indeterminate="manageIndeterminate" :disabled="!grantRows.length"
-              >全选可管理</el-checkbox
-            ><el-checkbox v-model="selectAllRequired" :indeterminate="requiredIndeterminate" :disabled="!grantRows.length"
-              >全选必填</el-checkbox
-            ><el-button type="primary" :loading="bulkSaving" :disabled="!grantRows.length" @click="saveAllGrants"
-              >一键保存</el-button
-            >
-          </div>
-          <div class="member-grant-table-wrap">
-          <el-table
-            class="demand-table-compact member-grant-table"
-            :data="grantRows"
-            :row-key="grantRowKey"
-            size="mini"
-            border
-            :max-height="grantTableMaxHeight"
-            empty-text="暂无授权，请先添加成员或部门"
-          >
-            <el-table-column v-if="!mobile" label="类型" width="50" align="center">
-              <template slot-scope="s">
-                <el-tag size="mini" :type="s.row.rowType === 'department' ? 'success' : 'info'">{{
-                  s.row.rowType === 'department' ? '部门' : '成员'
-                }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="名称" :min-width="mobile ? 120 : 130">
-              <template slot-scope="s">
-                <div class="member-grant-name" :title="grantLabel(s.row)">
-                  <el-tag v-if="mobile" size="mini" :type="s.row.rowType === 'department' ? 'success' : 'info'">{{
-                    s.row.rowType === 'department' ? '部门' : '成员'
-                  }}</el-tag
-                  ><span class="member-grant-name-text">{{ s.row.name }}</span
-                  ><span v-if="s.row.rowType === 'department' && !mobile" class="demand-muted member-grant-count"
-                    >（含下级 {{ Number(s.row.memberCount || 0) }} 人）</span
-                  >
-                </div>
-                <div v-if="mobile" class="member-grant-flags">
-                  <el-checkbox
-                    v-model="s.row.canFill"
-                    :disabled="s.row.required"
-                    :aria-label="s.row.name + '可填报'"
-                    >填报</el-checkbox
-                  >
-                  <el-checkbox v-model="s.row.canHandle" :aria-label="s.row.name + '可经办'">经办</el-checkbox>
-                  <el-checkbox v-model="s.row.canManage" :aria-label="s.row.name + '可管理/可公示'">管理</el-checkbox>
-                  <el-checkbox
-                    v-model="s.row.required"
-                    :aria-label="s.row.name + '必填'"
-                    @change="onRequiredChange(s.row, $event)"
-                    >必填</el-checkbox
-                  >
-                  <div class="member-grant-view">
-                    <el-select
-                      v-model="s.row.viewScope"
-                      size="mini"
-                      class="member-view-select"
-                      :aria-label="s.row.name + '查看范围'"
-                      ><el-option label="不可查看" value="NONE" /><el-option label="本部门" value="DEPT" /><el-option
-                        label="全部"
-                        value="ALL"
-                    /></el-select>
-                    <el-checkbox
-                      v-if="s.row.rowType === 'department'"
-                      v-model="s.row.viewLeaderOnly"
-                      :disabled="s.row.viewScope === 'NONE'"
-                      :aria-label="s.row.name + '仅部门主管'"
-                      >仅主管</el-checkbox
-                    >
-                  </div>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="!mobile" label="填报" width="52" align="center">
-              <template slot-scope="s"
-                ><el-checkbox
-                  v-model="s.row.canFill"
-                  :disabled="s.row.required"
-                  :aria-label="s.row.name + '可填报'"
-              /></template>
-            </el-table-column>
-            <el-table-column v-if="!mobile" label="经办" width="52" align="center">
-              <template slot-scope="s"
-                ><el-checkbox v-model="s.row.canHandle" :aria-label="s.row.name + '可经办'"
-              /></template>
-            </el-table-column>
-            <el-table-column v-if="!mobile" label="管理" width="52" align="center">
-              <template slot-scope="s"
-                ><el-checkbox v-model="s.row.canManage" :aria-label="s.row.name + '可管理/可公示'"
-              /></template>
-            </el-table-column>
-            <el-table-column v-if="!mobile" label="必填" width="52" align="center">
-              <template slot-scope="s"
-                ><el-checkbox
-                  v-model="s.row.required"
-                  :aria-label="s.row.name + '必填'"
-                  @change="onRequiredChange(s.row, $event)"
-              /></template>
-            </el-table-column>
-            <el-table-column v-if="!mobile" label="查看" width="120" align="center">
-              <template slot-scope="s">
-                <el-select
-                  v-model="s.row.viewScope"
-                  size="mini"
-                  class="member-view-select"
-                  :aria-label="s.row.name + '查看范围'"
-                  ><el-option label="不可查看" value="NONE" /><el-option label="本部门" value="DEPT" /><el-option
-                    label="全部"
-                    value="ALL"
-                /></el-select>
-                <el-checkbox
-                  v-if="s.row.rowType === 'department'"
-                  v-model="s.row.viewLeaderOnly"
-                  :disabled="s.row.viewScope === 'NONE'"
-                  class="member-view-leader"
-                  :aria-label="s.row.name + '仅部门主管'"
-                  >仅主管</el-checkbox
-                >
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" :width="mobile ? 60 : 90" align="center">
-              <template slot-scope="s">
-                <div class="member-grant-actions">
-                  <el-button type="text" size="mini" :loading="saving" @click="saveGrantRow(s.row)">保存</el-button
-                  ><el-button type="text" size="mini" class="danger-text" :loading="saving" @click="removeGrantRow(s.row)"
-                    >移除</el-button
-                  >
-                </div>
-              </template>
-            </el-table-column>
-          </el-table>
-          </div>
-          <div class="member-required-panel">
-            <div class="member-required-head">
-              <el-checkbox v-model="requiredRequireMembers" @change="saveRequireMembers"
-                >可填报成员全部必填</el-checkbox
-              >
-              <span class="demand-muted"
-                >轮次：{{ roundModeText }}；本轮截止：{{ requiredEndText }}；提醒：{{ reminderText }}</span
-              >
-            </div>
-            <p class="demand-muted">
-              必填 {{ requiredStats.total }} · 已提交 {{ requiredStats.submitted }} · 未提交
-              {{ requiredStats.pending }} · 匿名提交 {{ requiredStats.anonymous }}（匿名不计入完成）
-            </p>
-            <div class="member-required-table-wrap">
-              <el-table :data="requiredMembers" size="mini" empty-text="本轮暂无必填人">
-                <el-table-column prop="name" label="姓名" min-width="90" />
-                <el-table-column prop="departments" label="部门" min-width="120" show-overflow-tooltip />
-                <el-table-column label="来源" min-width="110">
-                  <template slot-scope="s">{{ sourceText(s.row.sources) }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="80">
-                  <template slot-scope="s">
-                    <el-tag size="mini" :type="s.row.submitted ? 'success' : 'warning'">{{
-                      s.row.submitted ? '已提交' : '未提交'
-                    }}</el-tag>
-                  </template>
-                </el-table-column>
-              </el-table>
-            </div>
-          </div>
-          <div class="department-tools">
-            <span class="demand-muted">部门授权默认包含下级部门；成员数按在职账户统计。</span>
-            <el-button v-if="isGlobal" type="text" @click="openDepartmentImport">导入部门目录</el-button>
-          </div></template
-        ></el-drawer
-      >
-      <el-dialog
-        title="显示列配置"
-        :visible.sync="columnConfigVisible"
-        :width="dialogWidth"
-        append-to-body
-        custom-class="demand-detail-drawer"
-        ><template v-if="columnFormKey">
-          <h3>{{ selectedTableFormKey === columnFormKey ? plain(selectedTableFormName) : '当前收集单' }}</h3>
-          <p class="demand-muted">
-            点击左侧字段加入右侧已选列；拖动已选列调整顺序；「需求」固定为首列。表单字段列读取该收集单填报内容，两端列表保持一致。
-          </p>
-          <div class="column-config-panel">
-            <div class="column-config-pool">
-              <h4>可选字段</h4>
-              <div v-for="item in availableColumns" :key="item.key" class="column-config-item">
-                <span class="column-config-label" :title="item.label">{{ item.label }}</span>
-                <el-tag size="mini" type="info">{{ item.type === 'SYSTEM' ? '系统' : '表单' }}</el-tag>
-                <el-button type="text" size="mini" @click="addColumn(item)">加入 →</el-button>
-              </div>
-              <el-empty v-if="!availableColumns.length" description="字段已全部加入" :image-size="40" />
-            </div>
-            <div class="column-config-selected">
-              <h4>已选列</h4>
-              <draggable v-model="selectedColumns" @end="dragColumns = true">
-                <div v-for="item in selectedColumns" :key="item.key" class="column-config-item is-selected">
-                  <i class="el-icon-rank" />
-                  <span class="column-config-label" :title="item.label">{{ item.label }}</span>
-                  <el-button type="text" size="mini" @click="removeColumn(item)">← 移除</el-button>
-                </div>
-              </draggable>
-              <el-empty v-if="!selectedColumns.length" description="请从左侧加入字段" :image-size="40" />
-            </div>
-          </div>
-          <span slot="footer">
-            <el-button @click="resetColumns">恢复默认</el-button>
-            <el-button type="primary" :loading="columnSaving" @click="saveColumns">保存</el-button>
-          </span>
-        </template>
-      </el-dialog>
       <el-drawer
         :title="permissionApi ? '平台权限授权' : '后台管理员授权'"
         :visible.sync="rolesVisible"
@@ -752,7 +819,7 @@
         custom-class="demand-detail-drawer"
         ><template v-if="permissionApi">
           <p class="demand-muted">
-            平台权限可独立授予：单据管理含新建收集单、设计发布与 AI 协作；用户管理（组织架构）维护部门、成员与部门主管。单据级「管理」只能管理本单，不能建单；原用户管理页已隐藏。后台管理仅全局管理员可见。
+            平台权限可独立授予：单据管理含新建收集单、设计发布与 AI 协作；用户管理（组织架构）维护部门、成员与部门主管；首页排序可在首页拖动调整所有用户看到的收集单顺序。单据级「管理」只能管理本单，不能建单；原用户管理页已隐藏。后台管理仅全局管理员可见。
           </p>
           <div class="member-picker">
             <el-select
@@ -820,57 +887,25 @@
           </div>
           <p class="demand-muted">原系统超级管理员和配置项管理员拥有全局权限，不在此列表内，也不受本列表撤权影响。</p></template
         ></el-drawer
-      >
-      <demand-entry-dialog ref="entry" @created="afterTableUpdate" @view="openEntryDetail" />
-      <demand-import-dialog ref="importDialog" @imported="afterImport" />
-      <demand-detail ref="detail" @read="readTableRow" @updated="afterTableUpdate" /></template
+      ></template
     ><el-result v-else icon="warning" title="无后台管理权限" sub-title="请使用具有管理权限的账户访问。" />
   </section>
 </template>
 <script>
 import * as api from '@/api/demand'
 import { createFormRequest } from '@/api/project/form'
-import { refreshDemand, decisions, progresses, demandState } from '@/utils/demand'
-import DemandDetail from './components/DemandDetail'
-import DemandEntryDialog from './components/DemandEntryDialog'
-import DemandImportDialog from './components/DemandImportDialog'
+import { refreshDemand } from '@/utils/demand'
 import DemandCardCover from './components/DemandCardCover'
-import FormOverview from './components/FormOverview'
-import exportMixin from './exportMixin'
-import draggable from 'vuedraggable'
-const DEFAULT_TABLE_COLUMNS = [
-  { key: 'title', label: '需求', type: 'SYSTEM', sort: 0 },
-  { key: 'submitterName', label: '填报者', type: 'SYSTEM', sort: 1 },
-  { key: 'handlerName', label: '经办人', type: 'SYSTEM', sort: 2 },
-  { key: 'decision', label: '采纳结果', type: 'SYSTEM', sort: 3 },
-  { key: 'progress', label: '实施进度', type: 'SYSTEM', sort: 4 },
-  { key: 'createTime', label: '提报时间', type: 'SYSTEM', sort: 5 },
-  { key: 'replyTime', label: '回复时间', type: 'SYSTEM', sort: 6 }
-]
-const SYSTEM_COLUMN_OPTIONS = [
-  { key: 'submitterName', label: '填报者', type: 'SYSTEM' },
-  { key: 'department', label: '填报人部门', type: 'SYSTEM' },
-  { key: 'handlerName', label: '经办人', type: 'SYSTEM' },
-  { key: 'decision', label: '采纳结果', type: 'SYSTEM' },
-  { key: 'progress', label: '实施进度', type: 'SYSTEM' },
-  { key: 'createTime', label: '提报时间', type: 'SYSTEM' },
-  { key: 'replyTime', label: '回复时间', type: 'SYSTEM' },
-  { key: 'requestNo', label: '需求编号', type: 'SYSTEM' }
-]
+import DemandColumnConfigPanel from './components/DemandColumnConfigPanel'
 export default {
   name: 'DemandAdmin',
   props: {
     mode: { type: String, default: 'admin' }
   },
   components: {
-    DemandDetail,
-    DemandEntryDialog,
-    DemandImportDialog,
     DemandCardCover,
-    FormOverview,
-    draggable
+    DemandColumnConfigPanel
   },
-  mixins: [exportMixin],
   data() {
     return {
       allowed: false,
@@ -893,10 +928,9 @@ export default {
         { value: 'idle', label: '未开放', color: '#909399' },
         { value: 'voided', label: '已作废', color: '#f56c6c' }
       ],
-      tab: 'forms',
       selected: null,
       config: {},
-      configVisible: false,
+      activeTab: 'basic',
       weekDays: [
         { value: 1, label: '周一' },
         { value: 2, label: '周二' },
@@ -906,8 +940,9 @@ export default {
         { value: 6, label: '周六' },
         { value: 7, label: '周日' }
       ],
-      membersVisible: false,
       memberRows: [],
+      memberLoading: false,
+      membersLoadedKey: '',
       candidates: [],
       departmentRows: [],
       departmentList: [],
@@ -915,15 +950,11 @@ export default {
       comboText: '',
       comboVisible: false,
       comboPanelWidth: 360,
-      requiredVisible: false,
       requiredData: null,
-      requiredSubjects: [],
       requiredRequireMembers: false,
       requiredLoading: false,
-      requiredSaving: false,
-      requiredComboText: '',
-      requiredComboVisible: false,
-      requiredPanelWidth: 360,
+      remindingUserId: '',
+      remindingAll: false,
       departmentImportVisible: false,
       departmentImportText: '',
       departmentImportSaving: false,
@@ -935,29 +966,8 @@ export default {
       recycleLoading: false,
       createVisible: false,
       createForm: { name: '', description: '' },
-      rows: [],
-      page: 1,
-      total: 0,
-      tableKeyword: '',
-      tableStatus: 'all',
-      tableColumns: DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item })),
-      columnOptions: SYSTEM_COLUMN_OPTIONS.map((item) => ({ ...item })),
-      columnFormKey: '',
-      selectedColumns: [],
-      columnConfigVisible: false,
-      columnSaving: false,
-      dragColumns: false,
-      tableFormSummaries: [],
-      tableFormKeyword: '',
-      tableFormsLoading: false,
-      selectedTableFormKey: '',
-      selectedTableFormName: '',
-      selectedTableFormManage: false,
       mobile: window.innerWidth < 768,
-      roomy: window.innerWidth >= 1440,
-      viewportHeight: window.innerHeight,
-      decisions,
-      progresses
+      viewportHeight: window.innerHeight
     }
   },
   computed: {
@@ -973,9 +983,6 @@ export default {
     },
     drawerWidth() {
       return this.mobile ? '100%' : '560px'
-    },
-    memberDrawerWidth() {
-      return this.mobile ? '100%' : '640px'
     },
     permissionGridStyle() {
       const count = Math.max(1, this.permissionDefinitions.length)
@@ -1065,6 +1072,13 @@ export default {
     requiredMembers() {
       return (this.requiredData && this.requiredData.members) || []
     },
+    canRemindAll() {
+      return (
+        this.requiredMembers.some((row) => !row.submitted && !row.remindedToday) &&
+        !this.remindingAll &&
+        !this.remindingUserId
+      )
+    },
     selectAllFill: {
       get() {
         return this.grantRows.length > 0 && this.grantRows.every((r) => r.canFill)
@@ -1123,41 +1137,25 @@ export default {
       return this.grantRows.some(
         (r) => r.canManage && (r.rowType === 'member' || Number(r.memberCount) > 0)
       )
-    },
-    filteredTableForms() {
-      const keyword = this.tableFormKeyword.trim()
-      if (!keyword) return this.tableFormSummaries
-      return this.tableFormSummaries.filter((form) => this.plain(form.formName).includes(keyword))
-    },
-    availableColumns() {
-      const selected = new Set(this.selectedColumns.map((item) => item.key))
-      return this.columnOptions.filter((item) => !selected.has(item.key))
     }
   },
   watch: {
-    tab(v) {
-      if (v === 'table') this.loadTableView()
-    },
-    canDocument(value) {
-      if (!value && this.tab !== 'forms') this.tab = 'forms'
-    },
     comboText(value) {
       this.applyComboFilter(value)
     },
-    requiredComboText(value) {
-      this.applyRequiredFilter(value)
+    '$route.query.form'() {
+      this.applyRoute()
     },
-    requiredVisible(value) {
-      if (!value) {
-        this.requiredComboVisible = false
-        this.requiredComboText = ''
+    '$route.query.tab'() {
+      if (!this.selected) return
+      const tab = this.normalizeTab(this.$route.query.tab)
+      if (this.activeTab !== tab) {
+        this.activeTab = tab
+        this.onTabEnter(tab)
       }
     },
-    membersVisible(value) {
-      if (!value) {
-        this.comboVisible = false
-        this.comboText = ''
-      }
+    activeTab(value) {
+      if (this.selected) this.syncSettingsRoute()
     }
   },
   async created() {
@@ -1174,6 +1172,7 @@ export default {
       this.loading = false
     }
     window.addEventListener('resize', this.resize)
+    this.applyRoute()
   },
   mounted() {
     document.addEventListener('mousedown', this.onComboOutside)
@@ -1185,7 +1184,6 @@ export default {
   methods: {
     resize() {
       this.mobile = window.innerWidth < 768
-      this.roomy = window.innerWidth >= 1440
       this.viewportHeight = window.innerHeight
       if (this.comboVisible) this.syncComboPanelWidth()
     },
@@ -1223,11 +1221,18 @@ export default {
       return { key: 'idle', text: '未开放', className: 'is-idle' }
     },
     handleCardCommand(command, form) {
+      if (command === 'requirements') return this.openRequirements(form)
       if (command === 'void' || command === 'restore') return this.toggleVoid(form)
       if (command === 'delete') return this.deleteCollection(form)
     },
-    openConfig(form) {
-      this.selected = form
+    normalizeTab(value) {
+      return ['basic', 'rounds', 'required', 'members', 'deadline', 'columns', 'data'].includes(
+        value
+      )
+        ? value
+        : 'basic'
+    },
+    initConfig(form) {
       const period = ['DAILY', 'WEEKLY', 'MONTH', 'QUARTER'].includes(form.roundPeriod)
         ? form.roundPeriod
         : 'MONTH'
@@ -1248,12 +1253,101 @@ export default {
           period === 'WEEKLY' ? 'START' : roundDay == null ? 'NONE' : roundDay < 0 ? 'END' : 'START',
         roundAnchorDay: roundDay == null ? 1 : Math.max(1, Math.abs(roundDay)),
         reminderMode: form.reminderMode || 'DEFAULT',
+        handleDays: form.handleDays == null ? null : Number(form.handleDays),
+        dueWarnHours: form.dueWarnHours == null ? 24 : Number(form.dueWarnHours),
+        handleReminderMode: form.handleReminderMode || 'DEFAULT',
         requireMembers: !!form.requireMembers,
         approvalMode: form.approvalMode || (form.requiresLeaderApproval ? 'DIRECT' : 'NONE'),
         requiresLeaderApproval: !!form.requiresLeaderApproval,
         revision: form.revision || 0
       }
-      this.configVisible = true
+    },
+    openSettings(form, tab = 'basic') {
+      if (!form || !form.formKey) return
+      this.selected = form
+      this.initConfig(form)
+      this.activeTab = this.normalizeTab(tab)
+      this.syncSettingsRoute()
+      this.onTabEnter(this.activeTab)
+    },
+    // 兼容旧入口；新卡片只使用“权限与设置”。
+    openConfig(form) {
+      this.openSettings(form, 'basic')
+    },
+    closeSettings() {
+      this.selected = null
+      this.config = {}
+      this.activeTab = 'basic'
+      this.requiredData = null
+      this.requiredRequireMembers = false
+      this.remindingUserId = ''
+      this.remindingAll = false
+      this.memberRows = []
+      this.departmentRows = []
+      this.membersLoadedKey = ''
+      this.comboVisible = false
+      this.comboText = ''
+      this.syncSettingsRoute()
+    },
+    applyRoute() {
+      const key = String(this.$route.query.form || '')
+      if (!key) {
+        if (this.selected) this.closeSettings()
+        return
+      }
+      if (!this.forms.length) return
+      const form = this.forms.find((item) => item.formKey === key)
+      if (!form) {
+        if (this.selected) this.closeSettings()
+        this.$message.warning('收集单不存在或无权管理')
+        return
+      }
+      const tab = this.normalizeTab(this.$route.query.tab)
+      if (!this.selected || this.selected.formKey !== key) {
+        this.openSettings(form, tab)
+      } else if (this.activeTab !== tab) {
+        this.activeTab = tab
+        this.onTabEnter(tab)
+      }
+    },
+    refreshSelected() {
+      if (!this.selected) return
+      const refreshed = this.forms.find((item) => item.formKey === this.selected.formKey)
+      if (refreshed) {
+        this.selected = refreshed
+        this.initConfig(refreshed)
+      } else {
+        this.closeSettings()
+      }
+    },
+    syncSettingsRoute() {
+      const query = { ...this.$route.query }
+      if (this.selected) {
+        query.form = this.selected.formKey
+        query.tab = this.activeTab
+      } else {
+        delete query.form
+        delete query.tab
+      }
+      const current = this.$route.query || {}
+      if (
+        String(current.form || '') === String(query.form || '') &&
+        String(current.tab || '') === String(query.tab || '')
+      )
+        return
+      this.$router.replace({ path: this.$route.path, query }).catch(() => {})
+    },
+    onTabClick(tab) {
+      if (!this.selected) return
+      this.onTabEnter(tab.name)
+      this.syncSettingsRoute()
+    },
+    onTabEnter(tab) {
+      if (!this.selected) return
+      if (tab === 'members' && this.membersLoadedKey !== this.selected.formKey) {
+        this.loadMembersData(this.selected)
+      }
+      if (tab === 'rounds' || tab === 'required') this.loadRequired()
     },
     roundPeriodChanged(period) {
       if (period === 'WEEKLY') {
@@ -1278,6 +1372,13 @@ export default {
       const roundMode = this.config.roundMode === 'PERIODIC' ? 'PERIODIC' : 'SINGLE'
       const payload = {
         ...this.config,
+        handleDays:
+          this.config.handleDays === null ||
+          this.config.handleDays === undefined ||
+          this.config.handleDays === ''
+            ? null
+            : Number(this.config.handleDays),
+        dueWarnHours: this.config.dueWarnHours ? Number(this.config.dueWarnHours) : 24,
         roundMode,
         requiresLeaderApproval: this.config.approvalMode !== 'NONE'
       }
@@ -1310,18 +1411,15 @@ export default {
       try {
         await api.configureForm(this.selected.formKey, payload)
         this.$message.success('配置已保存')
-        this.configVisible = false
         await this.load()
+        const refreshed = this.forms.find((item) => item.formKey === this.selected.formKey)
+        if (refreshed) {
+          this.selected = refreshed
+          this.initConfig(refreshed)
+        }
       } finally {
         this.saving = false
       }
-    },
-    async openRequired() {
-      if (!this.selected) return
-      this.requiredVisible = true
-      this.requiredData = null
-      this.requiredSubjects = []
-      await this.loadRequired()
     },
     async loadRequired() {
       if (!this.selected) return
@@ -1329,12 +1427,6 @@ export default {
       try {
         const data = (await api.requiredMembers(this.selected.formKey)).data || {}
         this.requiredData = data
-        this.requiredSubjects = (data.subjects || []).map((row) => ({
-          type: row.type,
-          id: String(row.id),
-          name: row.name,
-          rowKey: row.type + ':' + row.id
-        }))
         this.requiredRequireMembers = !!data.requireMembers
       } catch (e) {
         this.$message.error(e.msg || '必填人加载失败')
@@ -1342,72 +1434,60 @@ export default {
         this.requiredLoading = false
       }
     },
-    isRequiredAdded(data) {
-      if (!data || data.type === 'group') return false
-      const type = data.type === 'department' ? 'DEPT' : 'USER'
-      const id = data.type === 'department' ? data.deptKey : data.userId
-      return this.requiredSubjects.some(
-        (row) => row.type === type && String(row.id) === String(id)
-      )
-    },
-    requiredNodeHint(data) {
-      if (this.isRequiredAdded(data)) return '已添加'
-      if (data.type === 'department') return '含下级 ' + Number(data.memberCount || 0) + ' 人'
-      return ''
-    },
-    addRequiredNode(data) {
-      if (!data || data.type === 'group' || this.isRequiredAdded(data)) return
-      const type = data.type === 'department' ? 'DEPT' : 'USER'
-      const id = data.type === 'department' ? data.deptKey : data.userId
-      this.requiredSubjects.push({
-        type,
-        id: String(id),
-        name: data.name,
-        rowKey: type + ':' + id
-      })
-    },
-    removeRequiredSubject(row) {
-      this.requiredSubjects = this.requiredSubjects.filter(
-        (item) => !(item.type === row.type && String(item.id) === String(row.id))
-      )
-    },
     sourceText(sources) {
       const labels = { USER: '组织成员', DEPT: '按部门', MEMBER: '收集单成员' }
       return (sources || []).map((source) => labels[source] || source).join('、')
     },
-    async saveRequired() {
-      if (!this.selected) return
-      this.requiredSaving = true
+    async remindOne(row) {
+      if (!this.selected || !row || row.submitted || row.remindedToday) return
+      this.remindingUserId = String(row.userId)
       try {
-        await api.saveRequiredMembers(this.selected.formKey, {
-          subjects: this.requiredSubjects.map((row) => ({ type: row.type, id: row.id })),
-          requireMembers: !!this.requiredRequireMembers
-        })
-        this.$message.success('必填人已保存')
+        const data =
+          (await api.remindRequired(this.selected.formKey, {
+            userIds: [String(row.userId)]
+          })).data || {}
+        if (Number(data.sent) > 0) this.$message.success(`已提醒 ${row.name || '该成员'}`)
+        else this.$message.info('该成员今日已提醒或已提交，无需重复提醒')
         await this.loadRequired()
-        await this.load()
       } catch (e) {
-        this.$message.error(e.msg || '必填人保存失败')
+        this.$message.error(e.msg || '提醒发送失败')
       } finally {
-        this.requiredSaving = false
+        this.remindingUserId = ''
       }
     },
-    openRequiredCombo() {
-      this.requiredComboVisible = true
-      this.$nextTick(() => {
-        this.syncRequiredPanelWidth()
-        this.applyRequiredFilter(this.requiredComboText)
-      })
-    },
-    applyRequiredFilter(value) {
-      this.$nextTick(() => {
-        if (this.$refs.requiredTree) this.$refs.requiredTree.filter(String(value || ''))
-      })
-    },
-    syncRequiredPanelWidth() {
-      const input = this.$refs.requiredInput
-      const width = input && input.$el ? input.$el.getBoundingClientRect().width : 0
-      if (width > 0) this.requiredPanelWidth = Math.floor(width)
+    async remindAllPending() {
+      if (!this.selected) return
+      const targets = this.requiredMembers.filter((row) => !row.submitted && !row.remindedToday)
+      if (!targets.length) return this.$message.info('没有需要提醒的未提交必填人')
+      try {
+        await this.$confirm(
+          `将向 ${targets.length} 名未提交必填人发送待填报提醒，今日已提醒过的成员会自动跳过。确认继续？`,
+          '一键提醒',
+          { type: 'warning', confirmButtonText: '发送提醒', cancelButtonText: '取消' }
+        )
+      } catch (e) {
+        return
+      }
+      this.remindingAll = true
+      try {
+        const data =
+          (await api.remindRequired(this.selected.formKey, {})).data || {}
+        const sent = Number(data.sent) || 0
+        const skipped = Number(data.skipped) || 0
+        if (sent > 0)
+          this.$message.success(
+            skipped > 0 ? `已提醒 ${sent} 人，${skipped} 人已跳过` : `已提醒 ${sent} 人`
+          )
+        else
+          this.$message.info(
+            `未发送新提醒${skipped > 0 ? `，${skipped} 人今日已提醒或已提交` : ''}`
+          )
+        await this.loadRequired()
+      } catch (e) {
+        this.$message.error(e.msg || '提醒发送失败')
+      } finally {
+        this.remindingAll = false
+      }
     },
     async toggleVoid(form) {
       const makeVoid = !form.voided
@@ -1428,11 +1508,13 @@ export default {
         await api.voidForm(form.formKey, { voided: makeVoid })
         this.$message.success(makeVoid ? '收集单已作废' : '收集单已恢复')
         await this.load()
+        this.refreshSelected()
       } finally {
         this.saving = false
       }
     },
     async deleteCollection(form) {      const demands = Number(form.demandCount || 0)
+      if (!this.isGlobal) return
       try {
         await this.$confirm(
           demands > 0
@@ -1450,30 +1532,7 @@ export default {
         const count = Number((r.data && r.data.demandCount) || 0)
         this.$message.success(count > 0 ? '已移入回收站，需求与答卷已保留' : '已移入回收站')
         await this.load()
-      } finally {
-        this.saving = false
-      }
-    },
-    async deleteDemand(row) {
-      if (!row.canManage) return
-      try {
-        await this.$confirm(
-          `删除后，需求「${row.title}」的消息、已读和公示将不可恢复；原答卷仍保留在原表单数据中。确认删除？`,
-          '删除需求',
-          { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
-        )
-      } catch (e) {
-        return
-      }
-      this.saving = true
-      try {
-        await api.deleteRequest(row.id, { revision: row.revision })
-        this.$message.success('需求已删除')
-        await this.loadTable()
-        await this.loadTableForms()
-        await refreshDemand()
-      } catch (e) {
-        if (e && e.code === 409) await this.loadTable()
+        if (this.selected && this.selected.formKey === form.formKey) this.closeSettings()
       } finally {
         this.saving = false
       }
@@ -1491,6 +1550,7 @@ export default {
       }
     },
     async restoreDeleted(row) {
+      if (!this.isGlobal) return
       try {
         await this.$confirm(`确认恢复「${this.plain(row.name)}」？`, '恢复收集单', {
           type: 'warning',
@@ -1511,6 +1571,7 @@ export default {
       }
     },
     async purgeDeleted(row) {
+      if (!this.isGlobal) return
       if (Number(row.demandCount) > 0 || Number(row.dataCount) > 0) return
       const name = this.plain(row.name)
       try {
@@ -1532,43 +1593,54 @@ export default {
       }
     },
     async openMembers(form) {
+      this.openSettings(form, 'members')
+    },
+    async loadMembersData(form) {
+      if (!form || !form.formKey) return
       if (!form.visibility) {
         this.$message.info('请先保存收集配置，再授权成员')
-        this.openConfig(form)
+        this.activeTab = 'basic'
+        this.syncSettingsRoute()
         return
       }
-      this.selected = form
+      if (this.memberLoading) return
+      this.memberLoading = true
       this.requiredData = null
-      this.requiredSubjects = []
       this.requiredRequireMembers = false
-      const [members, departments, departmentRows, roster] = await Promise.all([
-        api.members(form.formKey),
-        api.departments(),
-        api.departmentMembers(form.formKey),
-        api.departmentRoster()
-      ])
-      const selectedOnly = form.visibility === 'SELECTED'
-      this.memberRows = (members.data || []).map((m) => ({
-        ...m,
-        canFill: selectedOnly && m.required ? true : !!m.canFill,
-        required: !!m.required,
-        viewScope: m.viewScope || 'NONE',
-        rowType: 'member'
-      }))
-      this.departmentList = departments.data || []
-      this.departmentRoster = roster.data || []
-      this.departmentRows = (departmentRows.data || []).map((d) => ({
-        ...d,
-        canFill: selectedOnly && d.required ? true : !!d.canFill,
-        required: !!d.required,
-        viewScope: d.viewScope || 'NONE',
-        viewLeaderOnly: d.viewLeaderOnly !== false,
-        rowType: 'department'
-      }))
-      this.comboText = ''
-      this.comboVisible = false
-      this.membersVisible = true
-      await this.loadRequired()
+      try {
+        const [members, departments, departmentRows, roster] = await Promise.all([
+          api.members(form.formKey),
+          api.departments(),
+          api.departmentMembers(form.formKey),
+          api.departmentRoster()
+        ])
+        const selectedOnly = form.visibility === 'SELECTED'
+        this.memberRows = (members.data || []).map((m) => ({
+          ...m,
+          canFill: selectedOnly && m.required ? true : !!m.canFill,
+          required: !!m.required,
+          viewScope: m.viewScope || 'NONE',
+          rowType: 'member'
+        }))
+        this.departmentList = departments.data || []
+        this.departmentRoster = roster.data || []
+        this.departmentRows = (departmentRows.data || []).map((d) => ({
+          ...d,
+          canFill: selectedOnly && d.required ? true : !!d.canFill,
+          required: !!d.required,
+          viewScope: d.viewScope || 'NONE',
+          viewLeaderOnly: d.viewLeaderOnly !== false,
+          rowType: 'department'
+        }))
+        this.comboText = ''
+        this.comboVisible = false
+        this.membersLoadedKey = form.formKey
+        await this.loadRequired()
+      } catch (e) {
+        this.$message.error(e.msg || '成员权限加载失败')
+      } finally {
+        this.memberLoading = false
+      }
     },
     async searchUsers(keyword) {
       this.candidates = (await api.users(keyword)).data
@@ -1925,193 +1997,27 @@ export default {
         this.saving = false
       }
     },
-    async loadTableView() {
-      if (this.selectedTableFormKey) await this.loadTable()
-      else await this.loadTableForms()
+    afterColumnSaved() {
+      /* 列配置由内嵌面板保存，列表读取时自动生效。 */
     },
-    async loadTableForms() {
-      this.tableFormsLoading = true
-      try {
-        this.tableFormSummaries = (await api.requestSummary({ scope: 'managed' })).data || []
-      } catch (e) {
-        this.tableFormSummaries = []
-      } finally {
-        this.tableFormsLoading = false
-      }
+    openRequirements(form) {
+      if (!form || !form.formKey) return
+      this.$router.push({
+        path: '/demand/publications',
+        query: { tab: 'requirements', form: form.formKey }
+      })
     },
-    selectTableForm(item) {
-      this.selectedTableFormKey = item.formKey
-      this.selectedTableFormName = this.plain(item.formName)
-      this.selectedTableFormManage = !!item.canManage || demandState.global
-      this.tableKeyword = ''
-      this.tableStatus = 'all'
-      this.page = 1
-      this.loadTable()
-      this.loadTableColumns()
-    },
-    backToTableForms() {
-      this.selectedTableFormKey = ''
-      this.selectedTableFormName = ''
-      this.selectedTableFormManage = false
-      this.tableKeyword = ''
-      this.tableStatus = 'all'
-      this.page = 1
-      this.rows = []
-      this.total = 0
-      this.tableColumns = DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item }))
-      this.loadTableForms()
-    },
-    searchTable() {
-      this.page = 1
-      this.loadTable()
-    },
-    statusTableChanged() {
-      this.page = 1
-      this.loadTable()
-    },
-    async loadTableColumns(formKey) {
-      const key = formKey || this.selectedTableFormKey
-      if (!key) return []
-      try {
-        const res = await api.columnConfig(key)
-        const data = (res && res.data) || {}
-        const columns = data.columnConfig || []
-        const options = data.fieldOptions || []
-        this.columnOptions = SYSTEM_COLUMN_OPTIONS.map((item) => ({ ...item })).concat(
-          options.map((item) => ({ key: item.value, label: item.label, type: 'FIELD' }))
-        )
-        if (key === this.selectedTableFormKey) {
-          this.tableColumns = columns.length
-            ? columns
-            : DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item }))
-        }
-        return columns
-      } catch (e) {
-        if (key === this.selectedTableFormKey) {
-          this.tableColumns = DEFAULT_TABLE_COLUMNS.map((item) => ({ ...item }))
-        }
-        return []
-      }
-    },
-    tableColumnProp(key) {
-      return ['department', 'createTime', 'replyTime'].includes(key) ? null : key
-    },
-    tableColumnWidth(key) {
-      if (key === 'submitterName' || key === 'handlerName') return 86
-      if (key === 'decision' || key === 'progress') return 80
-      if (key === 'createTime' || key === 'replyTime') return 116
-      if (key === 'requestNo') return 160
-      if (key === 'department') return 140
-      return null
-    },
-    tableFieldValue(row, key) {
-      const values = row.fieldValues || {}
-      return values[key] || ''
-    },
-    isColumnSelected(key) {
-      return this.selectedColumns.some((item) => item.key === key)
-    },
-    addColumn(item) {
-      if (!this.isColumnSelected(item.key)) this.selectedColumns.push({ ...item })
-    },
-    removeColumn(item) {
-      this.selectedColumns = this.selectedColumns.filter((col) => col.key !== item.key)
-    },
-    resetColumns() {
-      this.selectedColumns = DEFAULT_TABLE_COLUMNS.filter((col) => col.key !== 'title').map((item) => ({
-        ...item
-      }))
-    },
-    async openColumnConfig(formKey) {
-      this.columnFormKey = formKey || this.selectedTableFormKey
-      if (!this.columnFormKey) return
-      this.columnConfigVisible = true
-      this.configVisible = false
-      this.membersVisible = false
-      this.selectedColumns = []
-      const columns = (await this.loadTableColumns(this.columnFormKey)) || []
-      const current = columns.filter((col) => col.key !== 'title')
-      this.selectedColumns = current.length
-        ? current.map((item) => ({ ...item }))
-        : DEFAULT_TABLE_COLUMNS.filter((col) => col.key !== 'title').map((item) => ({ ...item }))
-    },
-    async saveColumns() {
-      const columns = this.selectedColumns.map((item) => item.key)
-      if (!columns.length) return this.$message.warning('请至少选择一列')
-      this.columnSaving = true
-      try {
-        await api.saveColumnConfig(this.columnFormKey, columns)
-        this.columnConfigVisible = false
-        this.$message.success('显示列配置已保存')
-        await this.loadTableColumns(this.columnFormKey)
-        if (this.columnFormKey === this.selectedTableFormKey) await this.loadTable()
-      } catch (e) {
-        /* 全局拦截器已提示错误 */
-      } finally {
-        this.columnSaving = false
-      }
-    },
-    async loadTable() {
-      if (!this.selectedTableFormKey) return
-      try {
-        const r = await api.listRequests({
-          scope: 'managed',
-          status: this.tableStatus,
-          keyword: this.tableKeyword,
-          formKey: this.selectedTableFormKey,
-          page: this.page,
-          size: 20
-        })
-        this.rows = r.data.rows
-        this.total = r.data.total
-      } catch (e) {
-        /* 全局拦截器已提示错误，保留当前列表。 */
-      }
-    },
-    exportTable() {
-      return this.saveExport(
-        () =>
-          api.exportRequests({
-            scope: 'managed',
-            status: this.tableStatus,
-            keyword: this.tableKeyword,
-            formKey: this.selectedTableFormKey
-          }),
-        '需求总表'
-      )
-    },
-    afterTableUpdate() {
-      if (this.selectedTableFormKey) this.loadTable()
-      else this.loadTableForms()
-    },
-    readTableRow(id) {
-      const row = this.rows.find((item) => item.id === id)
-      if (row) row.unread = false
-    },
-    tableMeta(row) {
-      return `${row.requestNo || ''} · ${this.plain(row.formName)}`
+    openPublications(form) {
+      if (!form || !form.formKey) return
+      this.$router.push({
+        path: '/demand/publications',
+        query: { tab: 'publications', form: form.formKey }
+      })
     },
     date(value) {
       return value ? String(value).replace('T', ' ').substring(0, 16) : ''
     },
-    openDetail(row) {
-      this.$refs.detail.open(row.id)
-    },
-    openEntry() {
-      if (!this.selectedTableFormKey || !this.selectedTableFormManage) return
-      this.$refs.entry.open(this.selectedTableFormKey, this.selectedTableFormName)
-    },
-    openImport() {
-      if (!this.selectedTableFormKey || !this.selectedTableFormManage) return
-      this.$refs.importDialog.open(this.selectedTableFormKey, this.selectedTableFormName)
-    },
-    openEntryDetail(id) {
-      this.afterTableUpdate()
-      if (id) this.$refs.detail.open(id)
-    },
-    afterImport() {
-      this.afterTableUpdate()
-    }
+
   }
 }
 </script>
@@ -2129,46 +2035,6 @@ export default {
 .demand-card-actions > .demand-card-more {
   align-self: flex-start;
 }
-.demand-status-tabs {
-  margin: 4px 0 12px;
-}
-.column-config-panel {
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr);
-  gap: 16px;
-  margin-top: 12px;
-}
-.column-config-panel h4 {
-  margin: 0 0 10px;
-  font-size: 14px;
-}
-.column-config-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  background: #fff;
-}
-.column-config-item.is-selected {
-  cursor: move;
-}
-.column-config-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (max-width: 767px) {
-  .column-config-panel {
-    grid-template-columns: 1fr;
-  }
-}
-
 .admin-actions {
   display: flex;
   gap: 8px;
@@ -2324,6 +2190,43 @@ export default {
 .member-required-table-wrap {
   overflow-x: auto;
 }
+.required-stats-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.required-stats-meta {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+.required-stats-meta p {
+  margin: 0 0 4px;
+}
+.required-stats-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.required-stats-actions .el-button {
+  margin: 0;
+}
+.required-stats-summary {
+  margin: 8px 0 12px;
+  color: #5c6675;
+  font-size: 13px;
+}
+@media (max-width: 767px) {
+  .required-stats-actions {
+    width: 100%;
+  }
+  .required-stats-actions .el-button {
+    flex: 1 1 auto;
+  }
+}
 .member-row strong {
   flex: 1 1 180px;
   min-width: 0;
@@ -2466,5 +2369,105 @@ export default {
 .required-list-title {
   margin: 18px 0 10px;
   font-size: 15px;
+}
+.collection-admin-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 4px 0 16px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #ebeef5;
+}
+.collection-admin-head .demand-back {
+  flex: 0 0 auto;
+  padding: 0;
+}
+.collection-admin-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.collection-admin-title h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.collection-admin-tags {
+  margin: 0;
+}
+.collection-admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.collection-admin-actions .el-button {
+  margin: 0;
+}
+.collection-admin-tabs {
+  margin-top: 4px;
+}
+.collection-tab-body {
+  padding: 8px 2px 24px;
+}
+.collection-config-form {
+  max-width: 760px;
+}
+.collection-save-bar {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #ebeef5;
+}
+.collection-data-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.collection-data-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid #ebeef5;
+  border-radius: 10px;
+  background: #fff;
+}
+.collection-data-stat strong {
+  font-size: 20px;
+  color: #1f2d3d;
+  overflow-wrap: anywhere;
+}
+.collection-data-stat span {
+  color: #8f959e;
+  font-size: 12px;
+}
+.collection-data-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+@media (max-width: 767px) {
+  .collection-admin-head {
+    align-items: flex-start;
+  }
+  .collection-admin-actions {
+    width: 100%;
+  }
+  .collection-admin-actions .el-button {
+    flex: 1 1 auto;
+  }
+  .collection-config-form {
+    max-width: none;
+  }
+  .collection-data-stats {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

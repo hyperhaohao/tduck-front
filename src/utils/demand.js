@@ -6,6 +6,7 @@ export const demandState = Vue.observable({
   admin: false,
   documentAccess: false,
   formManage: false,
+  formSort: false,
   org: false,
   userManage: false,
   permissionApi: false,
@@ -14,6 +15,7 @@ export const demandState = Vue.observable({
   handler: false,
   manage: false,
   viewAny: false,
+  ledger: false,
   mineUnread: 0,
   pending: 0,
   publicationUnread: 0,
@@ -34,6 +36,7 @@ export async function refreshDemand() {
     admin: documentAccess,
     documentAccess,
     formManage,
+    formSort: !!data.formSort,
     org,
     userManage: !!data.userManage,
     permissionApi: !!data.permissionApi,
@@ -42,6 +45,10 @@ export async function refreshDemand() {
     handler: !!data.handler,
     manage: !!data.manage,
     viewAny: !!data.viewAny,
+    ledger:
+      data.ledger === undefined
+        ? !!data.manage || !!data.viewAny || !!data.handler
+        : !!data.ledger,
     mineUnread: data.mineUnread || 0,
     pending: data.pending || 0,
     publicationUnread: data.publicationUnread || 0,
@@ -72,6 +79,13 @@ export const approvalStepStatuses = {
 }
 export const outcomeDecisions = { ACCEPTED: '采纳', DEFERRED: '暂缓', REJECTED: '不采纳' }
 export const progresses = { NONE: '—', PLANNED: '待实施', IN_PROGRESS: '实施中', COMPLETED: '已完成' }
+export const dueStatuses = { NONE: '未设置', NORMAL: '正常', DUE_SOON: '临期', OVERDUE: '超期' }
+export const extensionStatuses = {
+  NONE: '',
+  PENDING: '延期待审',
+  APPROVED: '已延期',
+  REJECTED: '延期驳回'
+}
 export const badgeValue = (value) => Math.max(0, Number(value) || 0)
 
 /** 上传字段只有文件名、没有有效地址时返回文件名；提交前用于阻止坏附件入库。 */

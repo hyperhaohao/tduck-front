@@ -1,11 +1,6 @@
 <template>
   <section class="demand-page" v-loading="loading">
-    <div class="demand-title-row">
-      <div>
-        <h1>消息中心</h1>
-        <p class="demand-subtitle">新公示、我的需求回复、分派与待填报提醒都会汇总在这里。</p>
-      </div>
-    </div>
+    <h1 class="demand-sr-title">消息中心</h1>
     <div class="demand-toolbar">
       <el-radio-group v-model="filter" size="small" @change="search">
         <el-radio-button label="all">全部</el-radio-button>
@@ -81,8 +76,14 @@ const kindLabels = {
   ASSIGN: '分派',
   FOLLOWUP: '追问',
   REQUIRED: '待填报',
+  REQUIRED_MANUAL: '待填报催办',
   APPROVAL: '待审批',
-  APPROVAL_RESULT: '审批结果'
+  APPROVAL_RESULT: '审批结果',
+  HANDLER_DUE: '时限临期',
+  HANDLER_OVERDUE: '时限超期',
+  HANDLER_URGE: '经办催办',
+  EXTENSION: '延期申请',
+  EXTENSION_RESULT: '延期结果'
 }
 
 export default {
@@ -140,11 +141,20 @@ export default {
       const demandId = row.demandId
       if (row.kind === 'PUBLICATION' && row.publicationId) {
         this.$router.push({ path: '/demand/publications', query: { id: row.publicationId } })
-      } else if (row.kind === 'REQUIRED') {
+      } else if (row.kind === 'REQUIRED' || row.kind === 'REQUIRED_MANUAL') {
         this.$router.push('/demand/home')
       } else if (row.kind === 'APPROVAL') {
-        this.$router.push({ path: '/demand/approvals', query: demandId ? { id: demandId } : {} })
-      } else if (row.kind === 'ASSIGN' || row.kind === 'FOLLOWUP' || row.kind === 'NEW_DEMAND') {
+        this.$router.push({ path: '/demand/pending', query: demandId ? { id: demandId } : {} })
+      } else if (
+        row.kind === 'ASSIGN' ||
+        row.kind === 'FOLLOWUP' ||
+        row.kind === 'NEW_DEMAND' ||
+        row.kind === 'HANDLER_DUE' ||
+        row.kind === 'HANDLER_OVERDUE' ||
+        row.kind === 'HANDLER_URGE' ||
+        row.kind === 'EXTENSION' ||
+        row.kind === 'EXTENSION_RESULT'
+      ) {
         this.$router.push({ path: '/demand/pending', query: demandId ? { id: demandId } : {} })
       } else if (demandId) {
         this.$router.push({ path: '/demand/mine', query: { id: demandId } })
@@ -164,8 +174,16 @@ export default {
     },
     tagType(kind) {
       if (kind === 'PUBLICATION' || kind === 'FOLLOWUP' || kind === 'APPROVAL') return 'warning'
-      if (kind === 'REQUIRED') return 'danger'
-      if (kind === 'REPLY' || kind === 'RESULT' || kind === 'APPROVAL_RESULT') return 'success'
+      if (kind === 'REQUIRED' || kind === 'REQUIRED_MANUAL') return 'danger'
+      if (kind === 'HANDLER_OVERDUE' || kind === 'HANDLER_URGE') return 'danger'
+      if (kind === 'HANDLER_DUE' || kind === 'EXTENSION') return 'warning'
+      if (
+        kind === 'REPLY' ||
+        kind === 'RESULT' ||
+        kind === 'APPROVAL_RESULT' ||
+        kind === 'EXTENSION_RESULT'
+      )
+        return 'success'
       if (kind === 'ASSIGN') return 'info'
       return ''
     },

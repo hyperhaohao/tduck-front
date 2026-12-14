@@ -18,8 +18,8 @@ export default [
       },
       {
         path: 'approvals',
-        component: () => import('@/views/demand/Requests'),
-        meta: { requireLogin: true, title: '待我审批' }
+        // 审批已并入「待我处理」，保留旧地址与消息深链。
+        redirect: (to) => ({ path: '/demand/pending', query: to.query })
       },
       {
         path: 'publications',

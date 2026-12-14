@@ -67,7 +67,8 @@ export default {
       this.$nextTick(() => (this.isRouterAlive = true))
     },
     routeChange(newVal, oldVal) {
-      if (newVal.name == oldVal.name) {
+      // 仅路径或参数变化时重建页面；同一路径只改查询参数（如台账页签）不重挂载，避免整页闪烁。
+      if (newVal.name == oldVal.name && newVal.path !== oldVal.path) {
         this.reload()
       }
     }

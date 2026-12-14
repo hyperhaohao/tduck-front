@@ -1,16 +1,12 @@
 <template>
   <section class="demand-page" v-loading="loading">
-    <div class="demand-title-row">
-      <div>
-        <h1>{{ pending ? '待我处理' : approval ? '待我审批' : '我的需求' }}</h1>
-        <p class="demand-subtitle">{{ subtitle }}</p>
-      </div>
-    </div>
+    <h1 class="demand-sr-title">{{ pending ? '待我处理' : '我的需求' }}</h1>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="!selectedFormKey">
       <div class="demand-toolbar">
         <el-input
           v-model="formKeyword"
+          class="toolbar-search"
           placeholder="搜索收集单"
           clearable
           prefix-icon="el-icon-search"
@@ -28,42 +24,128 @@
         >全部收集单</el-button
       >
       <h2 class="form-heading">{{ selectedFormName }}</h2>
-      <el-radio-group v-if="viewTabs.length > 1" v-model="viewTab" size="small" class="demand-status-tabs" @change="viewChanged"
-        ><el-radio-button v-for="tab in viewTabs" :key="tab.key" :label="tab.key">{{ tab.label }}</el-radio-button></el-radio-group
+      <el-radio-group
+        v-if="pending"
+        v-model="viewTab"
+        size="small"
+        class="demand-status-tabs"
+        @change="viewChanged"
+        ><el-radio-button label="pending">待处理</el-radio-button
+        ><el-radio-button label="handled">已处理</el-radio-button
+        ><el-radio-button label="all">全部</el-radio-button></el-radio-group
       >
-      <div class="demand-toolbar">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索标题、编号或收集单"
-          clearable
-          @keyup.enter.native="search"
-        /><el-select v-if="!selectedFormCollectOnly && !approval" v-model="query.decision" clearable placeholder="采纳结果"
-          ><el-option v-for="(label, key) in decisions" :key="key" :label="label" :value="key" /></el-select
-        ><el-select v-if="!selectedFormCollectOnly && !approval" v-model="query.progress" clearable placeholder="实施进度"
-          ><el-option
-            v-for="(label, key) in implementationProgresses"
-            :key="key"
-            :label="label"
-            :value="key" /></el-select
-        ><el-date-picker
-          v-model="submitRange"
-          type="daterange"
-          value-format="yyyy-MM-dd"
-          range-separator="至"
-          start-placeholder="提报开始"
-          end-placeholder="提报结束"
-          unlink-panels
-        /><el-button type="primary" icon="el-icon-search" @click="search">查询</el-button
-        ><el-button @click="reset">重置</el-button
-        ><el-button v-if="!approval" icon="el-icon-download" :loading="exporting" @click="exportExcel">导出 Excel</el-button
-        ><template v-if="selectedFormManage && !approval"
-          ><el-button icon="el-icon-plus" @click="openEntry">录入</el-button
-          ><el-button icon="el-icon-upload2" @click="openImport">批量导入</el-button></template
-        >
+      <div class="demand-toolbar" :class="{ 'is-filter-open': mobileFiltersOpen }">
+        <div class="demand-toolbar-search">
+          <el-input
+            v-model="query.keyword"
+            class="toolbar-search"
+            placeholder="搜索标题、编号或收集单"
+            clearable
+            @keyup.enter.native="search"
+          />
+          <el-button
+            class="demand-mobile-only toolbar-search-submit"
+            type="primary"
+            icon="el-icon-search"
+            @click="search"
+            >搜索</el-button
+          >
+        </div>
+        <div class="demand-filter-panel">
+          <el-select
+            v-if="!selectedFormCollectOnly"
+            v-model="query.decision"
+            class="toolbar-select"
+            clearable
+            placeholder="采纳结果"
+            ><el-option v-for="(label, key) in decisions" :key="key" :label="label" :value="key" /></el-select
+          ><el-select
+            v-if="!selectedFormCollectOnly"
+            v-model="query.progress"
+            class="toolbar-select"
+            clearable
+            placeholder="实施进度"
+            ><el-option
+              v-for="(label, key) in implementationProgresses"
+              :key="key"
+              :label="label"
+              :value="key" /></el-select
+          ><el-select
+            v-if="
+              !selectedFormCollectOnly &&
+              (selectedFormManage || selectedFormHandle || isGlobalAdmin)
+            "
+            v-model="query.dueStatus"
+            class="toolbar-select"
+            clearable
+            placeholder="处理时限"
+            ><el-option label="正常" value="NORMAL" /><el-option label="临期" value="DUE_SOON" /><el-option
+              label="超期"
+              value="OVERDUE" /><el-option label="未设置" value="NONE" /></el-select
+          ><el-date-picker
+            v-model="submitRange"
+            class="toolbar-date"
+            type="daterange"
+            value-format="yyyy-MM-dd"
+            range-separator="至"
+            start-placeholder="提报开始"
+            end-placeholder="提报结束"
+            unlink-panels
+          />
+          <div class="demand-filter-panel-actions">
+            <el-button class="demand-mobile-only" @click="resetFilters">重置</el-button>
+            <el-button class="demand-mobile-only" type="primary" @click="applyFilters">应用</el-button>
+          </div>
+          <el-button class="demand-desktop-only" type="primary" icon="el-icon-search" @click="search"
+            >查询</el-button
+          >
+          <el-button class="demand-desktop-only" @click="reset">重置</el-button>
+        </div>
+        <div class="demand-toolbar-actions">
+          <el-button
+            class="demand-mobile-only demand-filter-toggle"
+            :class="{ 'is-open': mobileFiltersOpen }"
+            icon="el-icon-s-operation"
+            :aria-expanded="mobileFiltersOpen ? 'true' : 'false'"
+            @click="mobileFiltersOpen = !mobileFiltersOpen"
+            >筛选<span v-if="activeFilterCount" class="demand-filter-count">{{
+              activeFilterCount
+            }}</span></el-button
+          >
+          <el-button
+            icon="el-icon-download"
+            aria-label="导出 Excel"
+            :loading="exporting"
+            @click="exportExcel"
+            >{{ mobile ? '导出' : '导出 Excel' }}</el-button
+          >
+          <template v-if="selectedFormManage">
+            <el-button class="demand-desktop-only" icon="el-icon-plus" @click="openEntry"
+              >录入</el-button
+            >
+            <el-button class="demand-desktop-only" icon="el-icon-upload2" @click="openImport"
+              >批量导入</el-button
+            >
+            <el-dropdown
+              class="demand-mobile-only demand-toolbar-more"
+              trigger="click"
+              @command="handleMobileMore"
+            >
+              <el-button icon="el-icon-more" circle aria-label="更多操作" />
+              <el-dropdown-menu slot="dropdown">
+                <el-dropdown-item command="entry" icon="el-icon-plus">录入</el-dropdown-item>
+                <el-dropdown-item command="import" icon="el-icon-upload2"
+                  >批量导入</el-dropdown-item
+                >
+              </el-dropdown-menu>
+            </el-dropdown>
+          </template>
+        </div>
       </div>
       <div v-if="batchEnabled && selectedRows.length" class="demand-batch-bar">
         <span class="demand-muted">已选 {{ selectedRows.length }} 条</span>
         <el-button v-if="batchCanManage" size="small" @click="openBatchAssign">批量分派</el-button>
+        <el-button v-if="batchCanManage" size="small" @click="batchUrge">批量催办</el-button>
         <el-button v-if="batchCanManage" size="small" @click="batchPublish">批量公示</el-button>
         <el-button v-if="batchCanManage" size="small" @click="batchSkip">批量跳过公示</el-button>
         <el-button type="primary" size="small" @click="openBatchOutcome">批量更新结果</el-button>
@@ -77,11 +159,12 @@
         @row-click="rowClick"
         @selection-change="selectionChanged"
       >
-        <el-table-column v-if="batchEnabled" type="selection" width="34" />
-        <el-table-column label="需求" :width="roomy ? 360 : null" min-width="120"
+        <el-table-column v-if="batchEnabled" type="selection" width="34" :selectable="selectable" />
+        <el-table-column :label="titleColumnLabel" :width="roomy ? 360 : null" min-width="120"
           ><template slot-scope="s"
-            ><div class="request-title" :title="s.row.title">
-              {{ s.row.title }} <el-tag v-if="s.row.unread && (!pending || s.row.collectOnly)" type="danger" size="mini">未读</el-tag>
+            ><div class="request-title" :title="rowTitleTip(s.row)">
+              <span class="request-summary">{{ rowSummary(s.row) }}</span>
+              <el-tag v-if="s.row.unread && (!pending || s.row.collectOnly)" type="danger" size="mini">未读</el-tag>
               <template v-if="s.row.collectOnly">
                 <el-tag type="info" size="mini">只收集</el-tag>
               </template>
@@ -93,9 +176,18 @@
                 <el-tag v-else-if="s.row.publicationSkipped" type="info" size="mini">不公示</el-tag>
                 <el-tag v-else-if="pending && s.row.decision !== 'REJECTED' && s.row.progress !== 'COMPLETED'" type="warning" size="mini">待公示</el-tag>
                 <el-tag v-if="s.row.followupPending" type="warning" size="mini">追问</el-tag>
+                <el-tag v-if="s.row.extensionPending" type="info" size="mini">延期待审</el-tag>
+                <el-tag v-if="s.row.dueStatus === 'OVERDUE'" type="danger" size="mini">超期</el-tag>
+                <el-tag v-else-if="s.row.dueStatus === 'DUE_SOON'" type="warning" size="mini">临期</el-tag>
               </template>
             </div>
-            <small class="demand-muted request-meta" :title="meta(s.row)">{{ meta(s.row) }}</small></template
+            <small class="demand-muted request-meta" :title="meta(s.row)">{{ meta(s.row) }}</small>
+            <small
+              v-if="s.row.approvalStatus === 'PENDING'"
+              class="approval-hint"
+              :title="approvalHint(s.row)"
+              >{{ approvalHint(s.row) }}</small
+            ></template
           ></el-table-column
         >
         <el-table-column
@@ -110,6 +202,22 @@
           show-overflow-tooltip
           ><template slot-scope="s"
             ><template v-if="col.type === 'FIELD'">{{ fieldValue(s.row, col.key) }}</template
+            ><template v-else-if="col.key === 'dueAt'"
+              ><span v-if="s.row.dueAt">{{ date(s.row.dueAt) }}</span
+              ><span v-else class="demand-muted">—</span>
+              <el-tag
+                v-if="s.row.dueStatus === 'OVERDUE'"
+                type="danger"
+                size="mini"
+                style="margin-left: 4px"
+                >超期</el-tag
+              ><el-tag
+                v-else-if="s.row.dueStatus === 'DUE_SOON'"
+                type="warning"
+                size="mini"
+                style="margin-left: 4px"
+                >临期</el-tag
+              ></template
             ><template v-else-if="col.key === 'decision'"
               ><el-tag v-if="s.row.collectOnly" type="info" size="small">只收集</el-tag
               ><el-tag v-else-if="s.row.approvalStatus === 'REJECTED'" type="danger" size="small"
@@ -126,22 +234,12 @@
             ><template v-else>{{ s.row[col.key] }}</template></template
           ></el-table-column
         >
-        <el-table-column v-if="approval" label="当前级" width="150"
-          ><template slot-scope="s"
-            ><div class="request-title">{{ s.row.approvalDeptName || '部门主管' }}</div>
-            <small class="demand-muted"
-              >第{{ s.row.approvalStep || 1 }}级<template v-if="approverNames(s.row)">
-                · {{ approverNames(s.row) }}</template
-              ></small
-            ></template
-          ></el-table-column
-        >
         <el-table-column v-if="wide" label="操作" width="64"
           ><template slot-scope="s"
             ><el-button type="text" @click.stop="open(s.row)">查看</el-button></template
           ></el-table-column
         >
-        <el-table-column v-if="roomy" />
+        <el-table-column v-if="roomy" :min-width="1" />
       </el-table>
       <div class="demand-list-mobile">
         <article
@@ -152,11 +250,11 @@
         >
           <div class="demand-card-body">
             <div class="demand-card-title-row">
-              <h3 class="demand-card-title">{{ row.title }}</h3>
+              <h3 class="demand-card-title">{{ rowSummary(row) }}</h3>
               <el-tag v-if="row.unread && (!pending || row.collectOnly)" type="danger" size="mini">未读</el-tag>
             </div>
             <p class="demand-card-kicker">{{ row.requestNo }}</p>
-            <p class="demand-card-line">{{ plain(row.formName) }} · {{ approval ? approvalLine(row) : row.handlerName || '待分派' }}</p>
+            <p class="demand-card-line">{{ plain(row.formName) }} · {{ row.approvalStatus === 'PENDING' ? approvalHint(row) : row.handlerName || '待分派' }}</p>
             <p class="demand-card-time">
               提报 {{ date(row.createTime) }}<span v-if="row.replyTime"> · 回复 {{ date(row.replyTime) }}</span>
             </p>
@@ -167,16 +265,17 @@
               <template v-else>
                 <el-tag v-if="row.approvalStatus === 'PENDING'" type="warning" size="small">待审批</el-tag>
                 <el-tag v-else-if="row.approvalStatus === 'REJECTED'" type="danger" size="small">已驳回</el-tag>
-                <template v-if="!approval">
-                  <el-tag v-if="row.approvalStatus !== 'REJECTED'" :type="tag(row.decision)" size="small">{{
-                    decisions[row.decision]
-                  }}</el-tag
-                  ><el-tag v-if="row.progress !== 'NONE'" type="info" size="small">{{ progresses[row.progress] }}</el-tag
-                  ><el-tag v-if="row.publicationPublished" type="success" size="small">已公示</el-tag
-                  ><el-tag v-else-if="row.publicationArchived" type="info" size="small">已归档</el-tag
-                  ><el-tag v-else-if="row.publicationSkipped" type="info" size="small">不公示</el-tag>
-                </template>
+                <el-tag v-if="row.approvalStatus !== 'REJECTED'" :type="tag(row.decision)" size="small">{{
+                  decisions[row.decision]
+                }}</el-tag
+                ><el-tag v-if="row.progress !== 'NONE'" type="info" size="small">{{ progresses[row.progress] }}</el-tag
+                ><el-tag v-if="row.publicationPublished" type="success" size="small">已公示</el-tag
+                ><el-tag v-else-if="row.publicationArchived" type="info" size="small">已归档</el-tag
+                ><el-tag v-else-if="row.publicationSkipped" type="info" size="small">不公示</el-tag>
                 <el-tag v-if="row.followupPending" type="warning" size="small">追问</el-tag>
+                <el-tag v-if="row.extensionPending" type="info" size="small">延期待审</el-tag>
+                <el-tag v-if="row.dueStatus === 'OVERDUE'" type="danger" size="small">超期</el-tag>
+                <el-tag v-else-if="row.dueStatus === 'DUE_SOON'" type="warning" size="small">临期</el-tag>
               </template>
             </div>
           </div>
@@ -208,6 +307,25 @@
         <el-select v-model="batchHandlerId" filterable clearable placeholder="选择已授权经办人" style="width: 100%">
           <el-option v-for="member in batchHandlers" :key="member.userId" :label="member.name" :value="member.userId" />
         </el-select>
+        <el-date-picker
+          v-model="batchDueAt"
+          type="datetime"
+          value-format="yyyy-MM-dd HH:mm:ss"
+          placeholder="处理时限（选填，统一应用）"
+          :disabled="!batchHandlerId"
+          style="width: 100%; margin-top: 10px"
+        />
+        <div v-if="batchHandlerId" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+          <el-button v-for="days in [1, 3, 7]" :key="days" size="mini" @click="batchDueAt = daysFromNow(days)"
+            >+{{ days }}天</el-button
+          >
+          <el-button size="mini" @click="batchDueAt = ''">清除时限</el-button>
+        </div>
+        <p v-if="batchHandlerId" class="demand-muted" style="margin-top: 6px">
+          <template v-if="selectedFormHandleDays"
+            >已按收集单默认处理天数（{{ selectedFormHandleDays }} 天）预填，可修改或清除；</template
+          >未填写处理时限将清除所选需求原有的时限。
+        </p>
         <span slot="footer"
           ><el-button @click="batchAssignVisible = false">取消</el-button
           ><el-button type="primary" :loading="batchBusy" @click="saveBatchAssign">确认分派</el-button></span
@@ -271,6 +389,7 @@ import {
   requestSummary,
   exportRequests,
   assign,
+  urgeRequest,
   outcome,
   handlers as listHandlers,
   autoPublish,
@@ -313,30 +432,30 @@ export default {
       progresses,
       implementationProgresses,
       outcomeDecisions,
-      scope: this.$route.path.endsWith('/pending')
-        ? 'pending'
-        : this.$route.path.endsWith('/approvals')
-          ? 'approval'
-          : 'mine',
-      viewTab: this.$route.path.endsWith('/pending') ? 'open' : 'all',
+      scope: this.$route.path.endsWith('/pending') ? 'pending' : 'mine',
+      viewTab: 'pending',
       formSummaries: [],
       formKeyword: '',
       formsLoading: false,
       selectedFormKey: '',
       selectedFormName: '',
       selectedFormManage: false,
+      selectedFormHandle: false,
+      selectedFormHandleDays: null,
       selectedFormCollectOnly: false,
       submitRange: [],
       columns: [],
       columnCache: {},
-      query: { keyword: '', decision: '', progress: '', formKey: '', handlerId: '', page: 1, size: 20 },
+      query: { keyword: '', decision: '', progress: '', handlerId: '', dueStatus: '', formKey: '', page: 1, size: 20 },
       mobile: window.innerWidth < 768,
+      mobileFiltersOpen: false,
       wide: window.innerWidth >= 1200,
       roomy: window.innerWidth >= 1440,
       selectedRows: [],
       batchBusy: false,
       batchAssignVisible: false,
       batchHandlerId: '',
+      batchDueAt: '',
       batchHandlers: [],
       batchOutcomeVisible: false,
       batchOutcome: { decision: 'ACCEPTED', progress: 'PLANNED', reason: '', completion: '' },
@@ -345,44 +464,28 @@ export default {
     }
   },
   computed: {
+    titleColumnLabel() {
+      const column = this.columns.find((col) => col.key === 'title')
+      return (column && column.label) || '需求'
+    },
     pending() {
       return this.$route.path.endsWith('/pending')
     },
-    approval() {
-      return this.$route.path.endsWith('/approvals')
-    },
-    viewTabs() {
-      if (this.approval) return []
-      if (this.pending)
-        return [
-          { key: 'open', label: '未完结' },
-          { key: 'closed', label: '已完结' },
-          { key: 'all', label: '全部' }
-        ]
-      return [
-        { key: 'all', label: '全部' },
-        { key: 'open', label: '未完结' },
-        { key: 'closed', label: '已完结' }
-      ]
-    },
     listScope() {
-      if (this.pending) return this.selectedFormManage ? 'table' : 'handled'
-      return this.scope
+      // 待我处理统一按“与我相关”取数：待办与待审批、加上我经办/审批/操作过的需求。
+      return this.pending ? 'involved' : this.scope
     },
-    statusParam() {
-      return this.viewTab
-    },
-    subtitle() {
-      if (this.selectedFormKey) return '该收集单下的需求明细，可继续搜索或筛选。'
-      if (this.approval) return '同一级任一主管通过即可；逐级审批全部通过后进入单据处理。'
-      return this.pending
-        ? '按收集单查看未完结、已完结或全部需求；经办人仅查看本人经办的需求。'
-        : '按收集单分类查看本人需求的正式回复、采纳结果与实施进度。'
+    viewParam() {
+      // 待处理/已处理为 involved 的两个子集，「全部」不传 view。
+      if (!this.pending) return ''
+      return this.viewTab === 'all' ? '' : this.viewTab
     },
     emptyText() {
-      if (this.approval) return '暂无待审批需求'
-      if (this.pending && this.viewTab === 'open') return '暂无未完结需求'
-      if (this.pending && this.viewTab === 'closed') return '暂无已完结需求'
+      if (this.pending) {
+        if (this.viewTab === 'handled') return '暂无已处理记录'
+        if (this.viewTab === 'all') return '暂无与我相关的需求'
+        return '暂无待处理需求'
+      }
       return '暂无需求'
     },
     filteredForms() {
@@ -393,17 +496,28 @@ export default {
     batchCanManage() {
       return this.selectedFormManage || demandState.global
     },
+    isGlobalAdmin() {
+      return !!demandState.global
+    },
     batchEnabled() {
       return (
         this.pending &&
-        this.viewTab === 'open' &&
+        this.viewTab === 'pending' &&
         !!this.selectedFormKey &&
         !this.selectedFormCollectOnly &&
-        (demandState.global || demandState.manage || demandState.handler)
+        (this.selectedFormManage || this.selectedFormHandle || demandState.global)
       )
     },
     dialogWidth() {
       return this.mobile ? '94%' : '520px'
+    },
+    activeFilterCount() {
+      let count = 0
+      if (this.query.decision) count++
+      if (this.query.progress) count++
+      if (this.query.dueStatus) count++
+      if (this.submitRange && this.submitRange.length) count++
+      return count
     }
   },
   async created() {
@@ -430,17 +544,7 @@ export default {
       this.formsLoading = true
       this.error = ''
       try {
-        if (this.pending) {
-          const handledRows = (await requestSummary({ scope: 'handled' })).data || []
-          const tableRows = (await requestSummary({ scope: 'table' })).data || []
-          const seen = new Set(tableRows.map((form) => form.formKey))
-          this.formSummaries = [
-            ...tableRows,
-            ...handledRows.filter((form) => !seen.has(form.formKey))
-          ].sort((a, b) => String(b.lastUpdate || '').localeCompare(String(a.lastUpdate || '')))
-        } else {
-          this.formSummaries = (await requestSummary({ scope: this.scope })).data || []
-        }
+        this.formSummaries = (await requestSummary({ scope: this.listScope })).data || []
       } catch (e) {
         this.error = e.msg || '收集单加载失败，请重试。'
       } finally {
@@ -456,7 +560,7 @@ export default {
           submitStart: this.submitRange[0] || '',
           submitEnd: this.submitRange[1] || '',
           scope: this.listScope,
-          status: this.statusParam
+          view: this.viewParam
         })
         this.rows = r.data.rows
         this.total = r.data.total
@@ -475,7 +579,11 @@ export default {
       this.selectedFormKey = item.formKey
       this.selectedFormName = this.plain(item.formName)
       this.selectedFormManage = !!item.canManage || demandState.global
+      this.selectedFormHandle = !!item.canHandle || demandState.global
+      this.selectedFormHandleDays =
+        item.handleDays === null || item.handleDays === undefined ? null : Number(item.handleDays)
       this.selectedFormCollectOnly = !!item.collectOnly
+      this.viewTab = 'pending'
       this.resetQuery()
       this.query.formKey = item.formKey
       this.load()
@@ -484,6 +592,8 @@ export default {
       this.selectedFormKey = ''
       this.selectedFormName = ''
       this.selectedFormManage = false
+      this.selectedFormHandle = false
+      this.selectedFormHandleDays = null
       this.selectedFormCollectOnly = false
       this.columns = []
       this.resetQuery()
@@ -495,23 +605,19 @@ export default {
       this.query.decision = ''
       this.query.progress = ''
       this.query.handlerId = ''
+      this.query.dueStatus = ''
       this.query.formKey = ''
       this.query.page = 1
       this.submitRange = []
-      this.viewTab = this.pending ? 'open' : 'all'
       this.resetBatch()
     },
     viewChanged() {
       this.query.page = 1
-      if (this.selectedFormKey) this.load()
+      this.resetBatch()
+      this.load()
     },
     async fetchColumns() {
       if (!this.selectedFormKey) return
-      if (this.approval) {
-        const keep = ['title', 'submitterName', 'createTime', 'replyTime']
-        this.columns = defaultColumns().filter((col) => keep.includes(col.key))
-        return
-      }
       if (this.columnCache[this.selectedFormKey]) {
         this.columns = this.columnCache[this.selectedFormKey]
         return
@@ -531,8 +637,9 @@ export default {
       return ['department', 'createTime', 'replyTime'].includes(key) ? null : key
     },
     columnWidth(key) {
-      if (key === 'submitterName') return this.pending || this.approval ? 72 : 82
+      if (key === 'submitterName') return this.pending ? 72 : 82
       if (key === 'handlerName') return 82
+      if (key === 'dueAt') return 150
       if (key === 'decision') return 76
       if (key === 'progress') return 72
       if (key === 'createTime') return 116
@@ -553,10 +660,21 @@ export default {
       this.query.page = 1
       this.load()
     },
+    applyFilters() {
+      this.mobileFiltersOpen = false
+      this.search()
+    },
+    resetFilters() {
+      this.mobileFiltersOpen = false
+      this.reset()
+    },
+    handleMobileMore(command) {
+      if (command === 'entry') this.openEntry()
+      if (command === 'import') this.openImport()
+    },
     reset() {
       this.submitRange = []
-      this.viewTab = this.pending ? 'open' : 'all'
-      Object.assign(this.query, { keyword: '', decision: '', progress: '', handlerId: '', page: 1 })
+      Object.assign(this.query, { keyword: '', decision: '', progress: '', handlerId: '', dueStatus: '', page: 1 })
       this.load()
     },
     readRow(id) {
@@ -592,6 +710,10 @@ export default {
     selectionChanged(rows) {
       this.selectedRows = rows
     },
+    selectable(row) {
+      // 审批中的需求在详情处理，不参与批量分派、公示与结果。
+      return row.approvalStatus !== 'PENDING'
+    },
     clearSelection() {
       if (this.$refs.table) this.$refs.table.clearSelection()
       this.selectedRows = []
@@ -599,6 +721,7 @@ export default {
     resetBatch() {
       this.selectedRows = []
       this.batchHandlerId = ''
+      this.batchDueAt = ''
       this.batchHandlers = []
       this.batchAssignVisible = false
       this.batchOutcomeVisible = false
@@ -610,31 +733,42 @@ export default {
     meta(row) {
       return `${row.requestNo || ''} · ${this.plain(row.formName)}`
     },
-    approvalLine(row) {
+    rowSummary(row) {
+      return (row && (row.overview || row.title)) || ''
+    },
+    rowTitleTip(row) {
+      const parts = [row && row.overview, row && row.title].filter(Boolean)
+      return parts.length > 1 && parts[0] !== parts[1] ? parts.join(' · ') : parts[0] || ''
+    },
+    approvalHint(row) {
       const step = `第${row.approvalStep || 1}级`
-      return row.approvalDeptName
-        ? `待审批 · ${step} · ${row.approvalDeptName}`
-        : `待审批 · ${step}`
+      const names = this.approverNames(row)
+      return `${step}${row.approvalDeptName ? ' · ' + row.approvalDeptName : ''}${
+        names ? `（${names}）` : ''
+      }`
     },
     approverNames(row) {
       return (row.approvalApprovers || []).join('、')
     },
     exportExcel() {
       const prefix = this.pending
-        ? this.selectedFormManage
-          ? '需求总表'
-          : '我经办的'
+        ? this.viewTab === 'handled'
+          ? '我处理过的'
+          : this.viewTab === 'all'
+            ? '我参与的'
+            : '待我处理的'
         : '我的需求'
       return this.saveExport(
         () =>
           exportRequests({
             scope: this.listScope,
-            status: this.statusParam,
+            view: this.viewParam,
             keyword: this.query.keyword,
             decision: this.query.decision,
             progress: this.query.progress,
             formKey: this.query.formKey,
             handlerId: this.query.handlerId,
+            dueStatus: this.query.dueStatus,
             submitStart: this.submitRange[0] || '',
             submitEnd: this.submitRange[1] || ''
           }),
@@ -649,14 +783,50 @@ export default {
         return
       }
       this.batchHandlerId = ''
+      // 未指定时按收集单默认处理天数预填，与详情分派保持一致；可手动修改或清除。
+      this.batchDueAt = this.selectedFormHandleDays ? this.daysFromNow(this.selectedFormHandleDays) : ''
       this.batchAssignVisible = true
+    },
+    daysFromNow(days) {
+      const value = new Date(Date.now() + Number(days) * 86400000)
+      const p = (n) => (n < 10 ? '0' : '') + n
+      return `${value.getFullYear()}-${p(value.getMonth() + 1)}-${p(value.getDate())} ${p(
+        value.getHours()
+      )}:${p(value.getMinutes())}:00`
     },
     async saveBatchAssign() {
       if (!this.batchHandlerId) return this.$message.warning('请选择经办人')
       const rows = [...this.selectedRows]
       this.batchAssignVisible = false
       await this.runBatch('批量分派', rows, (row) =>
-        assign(row.id, { handlerId: this.batchHandlerId, revision: row.revision }, { silent: true })
+        assign(
+          row.id,
+          {
+            handlerId: this.batchHandlerId,
+            dueAt: this.batchDueAt || null,
+            revision: row.revision
+          },
+          { silent: true }
+        )
+      )
+      this.clearSelection()
+    },
+    async batchUrge() {
+      const rows = [...this.selectedRows].filter(
+        (row) => row.handlerName && row.decision === 'PENDING'
+      )
+      if (!rows.length) return this.$message.info('所选需求暂无可催办的经办人')
+      try {
+        await this.$confirm(
+          `将向所选 ${rows.length} 条需求的经办人发送催办提醒；今日已催办过的需求会失败并跳过。`,
+          '批量催办',
+          { type: 'warning' }
+        )
+      } catch (e) {
+        return
+      }
+      await this.runBatch('批量催办', rows, (row) =>
+        urgeRequest(row.id, { message: '' }, { silent: true })
       )
       this.clearSelection()
     },
@@ -790,12 +960,17 @@ export default {
 }
 </script>
 <style scoped>
-.demand-status-tabs {
-  margin: 4px 0 12px;
-}
 .request-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
   font-weight: 500;
   margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.request-summary {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .demand-back {
@@ -807,6 +982,10 @@ export default {
   font-size: 18px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+/* 与需求台账标题下 el-tabs 的可见留白保持一致，避免切换按钮紧贴标题。 */
+.form-heading + .demand-status-tabs {
+  margin-top: 14px;
 }
 .demand-batch-bar {
   display: flex;

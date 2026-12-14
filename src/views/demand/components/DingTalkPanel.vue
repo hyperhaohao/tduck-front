@@ -319,10 +319,15 @@ export default {
         REQUIRED: { work: true, todo: true },
         REPLY: { work: true, todo: false },
         RESULT: { work: true, todo: false },
-        ASSIGN: { work: false, todo: false },
+        ASSIGN: { work: true, todo: false },
         FOLLOWUP: { work: false, todo: false },
         NEW_DEMAND: { work: false, todo: false },
-        PUBLICATION: { work: false, todo: false }
+        PUBLICATION: { work: false, todo: false },
+        HANDLER_DUE: { work: false, todo: false },
+        HANDLER_OVERDUE: { work: false, todo: false },
+        HANDLER_URGE: { work: true, todo: false },
+        EXTENSION: { work: true, todo: false },
+        EXTENSION_RESULT: { work: true, todo: false }
       },
       eventLabels: {
         APPROVAL: '待审批',
@@ -333,7 +338,12 @@ export default {
         ASSIGN: '分派',
         FOLLOWUP: '追问',
         NEW_DEMAND: '新需求',
-        PUBLICATION: '公示'
+        PUBLICATION: '公示',
+        HANDLER_DUE: '处理时限临期',
+        HANDLER_OVERDUE: '处理时限超期',
+        HANDLER_URGE: '经办催办',
+        EXTENSION: '延期申请',
+        EXTENSION_RESULT: '延期结果'
       },
       statusLabels: {
         PENDING_CONFIRM: '待确认',

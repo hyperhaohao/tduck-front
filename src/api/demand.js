@@ -23,6 +23,12 @@ export const createEntry = (key, data, config) =>
   request.post(`/demand-api/forms/${encodeURIComponent(key)}/entry`, data, config)
 export const lookup = (data) => request.post('/demand-api/lookup', data, { skipAuthentication: true })
 export const assign = (id, data, config) => request.post(`/demand-api/requests/${id}/assign`, data, config)
+export const urgeRequest = (id, data, config) =>
+  request.post(`/demand-api/requests/${id}/urge`, data, config)
+export const applyExtension = (id, data, config) =>
+  request.post(`/demand-api/requests/${id}/extension`, data, config)
+export const decideExtension = (id, data, config) =>
+  request.post(`/demand-api/requests/${id}/extension/decision`, data, config)
 export const outcome = (id, data, config) => request.post(`/demand-api/requests/${id}/outcome`, data, config)
 export const message = (id, data, config) => request.post(`/demand-api/requests/${id}/messages`, data, config)
 export const followUp = (id, data, config) => request.post(`/demand-api/requests/${id}/followup`, data, config)
@@ -145,12 +151,20 @@ export const requiredMembers = (key) =>
   request.get(`/demand-api/admin/forms/${encodeURIComponent(key)}/required-members`)
 export const saveRequiredMembers = (key, data) =>
   request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/required-members`, data)
+export const remindRequired = (key, data = {}) =>
+  request.post(
+    `/demand-api/admin/forms/${encodeURIComponent(key)}/required-members/remind`,
+    data
+  )
 export const nextRound = (key, data) =>
   request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/round/next`, data)
 export const columnConfig = (key) =>
   request.get(`/demand-api/admin/forms/${encodeURIComponent(key)}/column-config`)
-export const saveColumnConfig = (key, columns) =>
-  request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/column-config`, { columns })
+export const saveColumnConfig = (key, columns, labels = {}) =>
+  request.post(`/demand-api/admin/forms/${encodeURIComponent(key)}/column-config`, {
+    columns,
+    labels
+  })
 export const decideApproval = (id, data) =>
   request.post(`/demand-api/requests/${id}/approval`, data)
 

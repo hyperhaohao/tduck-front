@@ -15,6 +15,10 @@
     "formgen:dev": "node scripts/toggle-formgen.js dev",
     "formgen:prod": "node scripts/toggle-formgen.js prod",
     "test:e2e": "playwright test -c playwright.config.cjs",
+    "test:e2e:parallel": "playwright test -c playwright.config.cjs --workers=4 --timeout=60000",
+    "test:e2e:demand": "playwright test -c playwright.config.cjs tests/demand.spec.cjs",
+    "test:e2e:demand:parallel": "playwright test -c playwright.config.cjs tests/demand.spec.cjs --workers=4 --timeout=60000",
+    "test:e2e:failed": "playwright test -c playwright.config.cjs --last-failed",
     "build:ruima": "node --openssl-legacy-provider node_modules/@vue/cli-service/bin/vue-cli-service.js build"
   },
   "dependencies": {

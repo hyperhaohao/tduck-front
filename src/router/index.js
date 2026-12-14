@@ -46,7 +46,8 @@ Router.prototype.replace = function replace(location) {
 }
 
 router.beforeEach(async (to, from, next) => {
-  NProgress.start()
+  // 同路径只改查询参数不是页面跳转，不显示进度条（台账页签切换等场景）。
+  if (to.path !== from.path) NProgress.start()
   const publicProject = ['/project/write', '/project/form/view', '/project/public/result'].includes(
     to.path
   )

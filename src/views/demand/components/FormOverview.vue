@@ -22,6 +22,8 @@
         </div>
         <div class="demand-tags demand-card-tags">
           <el-tag size="small">{{ totalLabel }} {{ number(item.total) }}</el-tag
+          ><el-tag v-if="extraLabel && number(item.extraTotal)" size="small" effect="plain"
+            >{{ extraLabel }} {{ number(item.extraTotal) }}</el-tag
           ><el-tag v-if="number(item.unread)" type="danger" size="small"
             >未读 {{ number(item.unread) }}</el-tag
           ><el-tag v-if="hasPending(item)" type="info" size="small">待办 {{ number(item.pending) }}</el-tag>
@@ -53,15 +55,22 @@ export default {
     loading: { type: Boolean, default: false },
     actionText: { type: String, default: '查看需求' },
     totalLabel: { type: String, default: '需求' },
+    extraLabel: { type: String, default: '' },
     settingsText: { type: String, default: '' },
-    emptyText: { type: String, default: '暂无需求' }
+    emptyText: { type: String, default: '暂无需求' },
+    showPending: { type: Boolean, default: true }
   },
   methods: {
     number(value) {
       return Math.max(0, Number(value) || 0)
     },
     hasPending(item) {
-      return item.pending !== undefined && item.pending !== null && this.number(item.pending) > 0
+      return (
+        this.showPending &&
+        item.pending !== undefined &&
+        item.pending !== null &&
+        this.number(item.pending) > 0
+      )
     },
     date(value) {
       return String(value).replace('T', ' ').substring(0, 16)

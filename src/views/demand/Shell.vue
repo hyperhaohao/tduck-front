@@ -1,5 +1,5 @@
 <template>
-  <div class="demand-shell" :class="{ collapsed }">
+  <div class="demand-shell" :class="{ collapsed, 'menu-transitioning': menuTransitioning }">
     <header class="demand-header">
       <div class="header-left">
         <el-badge :is-dot="mobile && hasNotice && !drawer" class="menu-trigger">
@@ -11,7 +11,11 @@
             @click="toggleMenu"
           />
         </el-badge>
-        <router-link class="demand-brand" to="/demand/home"><BrandLogo :compact="collapsed && !mobile" /></router-link>
+        <router-link class="demand-brand" :class="{ 'is-compact': collapsed && !mobile }" to="/demand/home"><BrandLogo /></router-link>
+      </div>
+      <div v-if="pageTitle" class="header-page">
+        <span class="header-page-divider" aria-hidden="true"></span>
+        <span class="header-page-text">{{ pageTitle }}</span>
       </div>
       <div class="header-account">
         <el-badge
@@ -28,14 +32,37 @@
             @click="navigate('/demand/messages')"
           />
         </el-badge>
-        <template v-if="logged"
-          ><span class="account-avatar" aria-hidden="true"
-            ><img v-if="user.avatar" :src="user.avatar" alt="" /><span v-else>{{
-              (user.name || '员工').slice(0, 1)
-            }}</span></span
-          ><span class="account-name">{{ user.name || '员工' }}</span
-          ><el-button type="text" @click="logout">退出登录</el-button></template
-        >
+        <template v-if="logged">
+          <el-dropdown
+            v-if="mobile"
+            class="header-account-menu"
+            trigger="click"
+            @command="accountCommand"
+          >
+            <button
+              type="button"
+              class="account-avatar is-trigger"
+              aria-haspopup="menu"
+              aria-label="账号菜单"
+              ><img v-if="user.avatar" :src="user.avatar" alt="" /><span v-else>{{
+                (user.name || '员工').slice(0, 1)
+              }}</span></button
+            >
+            <el-dropdown-menu slot="dropdown" class="header-account-dropdown">
+              <el-dropdown-item command="logout" icon="el-icon-switch-button"
+                >退出登录</el-dropdown-item
+              >
+            </el-dropdown-menu>
+          </el-dropdown>
+          <template v-else
+            ><span class="account-avatar" aria-hidden="true"
+              ><img v-if="user.avatar" :src="user.avatar" alt="" /><span v-else>{{
+                (user.name || '员工').slice(0, 1)
+              }}</span></span
+            ><span class="account-name">{{ user.name || '员工' }}</span
+            ><el-button type="text" @click="logout">退出登录</el-button></template
+          >
+        </template>
         <el-button v-else type="primary" size="small" @click="login">登录</el-button>
       </div>
     </header>
@@ -46,12 +73,19 @@
           :default-active="$route.path"
           :collapse="!mobile && collapsed"
           :collapse-transition="false"
-          :default-openeds="['center']"
           @select="navigate"
         >
-          <el-menu-item index="/demand/home"><i class="el-icon-house" /><span slot="title">首页</span></el-menu-item>
-          <el-menu-item v-if="logged" index="/demand/messages"
-            ><i class="el-icon-chat-dot-round" /><span slot="title"
+          <el-menu-item index="/demand/home" aria-label="首页"
+            ><i class="el-icon-house" /><span slot="title">首页</span></el-menu-item
+          >
+          <el-menu-item v-if="logged" index="/demand/messages" aria-label="消息中心"
+            ><i class="el-icon-chat-dot-round" /><el-badge
+              v-if="collapsed && !mobile"
+              :value="counts.noticeUnread"
+              :max="99"
+              :hidden="!counts.noticeUnread"
+              class="nav-badge-compact"
+              title="未读消息数" /><span slot="title"
               >消息中心
               <el-badge
                 :value="counts.noticeUnread"
@@ -60,78 +94,82 @@
                 class="nav-count"
                 title="未读消息数" /></span
           ></el-menu-item>
-          <el-menu-item v-if="logged && state.global" index="/demand/dingtalk"
-            ><i class="el-icon-chat-line-square" /><span slot="title">钉钉配置</span></el-menu-item
+          <el-menu-item v-if="logged && state.global" index="/demand/dingtalk" aria-label="钉钉配置"
+            ><i class="el-icon-s-promotion" /><span slot="title">钉钉配置</span></el-menu-item
           >
-          <el-submenu index="center">
-            <template slot="title"><i class="el-icon-folder-opened" /><span>需求中心</span></template>
-            <el-menu-item index="/demand/forms"
-              ><i class="el-icon-document-add" /><span slot="title">需求收集</span></el-menu-item
-            >
-            <el-menu-item v-if="logged" index="/demand/mine"
-              ><i class="el-icon-document" /><span slot="title"
-                >我的需求
-                <el-badge
-                  :value="counts.mineUnread"
-                  :max="99"
-                  :hidden="!counts.mineUnread"
-                  class="nav-count"
-                  title="存在未读更新的需求数" /></span
-            ></el-menu-item>
-            <el-menu-item v-if="logged && (state.handler || state.manage)" index="/demand/pending"
-              ><i class="el-icon-tickets" /><span slot="title"
-                >待我处理
-                <el-badge
-                  :value="counts.pending"
-                  :max="99"
-                  :hidden="!counts.pending"
-                  class="nav-count"
-                  title="待办数量（含未答复追问）" /></span
-            ></el-menu-item>
-            <el-menu-item v-if="logged && state.approver" index="/demand/approvals"
-              ><i class="el-icon-s-check" /><span slot="title"
-                >待我审批
-                <el-badge
-                  :value="counts.approvalPending"
-                  :max="99"
-                  :hidden="!counts.approvalPending"
-                  class="nav-count"
-                  title="待部门主管审批数量" /></span
-            ></el-menu-item>
-            <el-menu-item v-if="logged" index="/demand/publications"
-              ><i class="el-icon-bell" /><span slot="title"
-                >需求台账
-                <el-badge
-                  :value="counts.publicationUnread"
-                  :max="99"
-                  :hidden="!counts.publicationUnread"
-                  class="nav-count"
-                  title="未读公示数" /></span
-            ></el-menu-item>
-            <el-menu-item v-if="logged && state.documentAccess && !state.global" index="/demand/manage"
-              ><i class="el-icon-folder-checked" /><span slot="title">单据管理</span></el-menu-item
-            >
-            <el-menu-item v-if="logged && state.global" index="/demand/admin"
-              ><i class="el-icon-setting" /><span slot="title">后台管理</span></el-menu-item
-            >
-            <el-menu-item v-if="logged && state.org" index="/demand/users"
-              ><i class="el-icon-user" /><span slot="title">用户管理</span></el-menu-item
-            >
-            <el-menu-item index="/demand/lookup"
-              ><i class="el-icon-search" /><span slot="title">匿名需求查询</span></el-menu-item
-            >
-          </el-submenu>
+          <li class="nav-group-title" :class="{ 'is-hidden': collapsed && !mobile }" role="presentation">
+            <i class="el-icon-folder-opened" /><span>需求中心</span>
+          </li>
+          <el-menu-item index="/demand/forms" aria-label="需求收集"
+            ><i class="el-icon-document-add" /><span slot="title">需求收集</span></el-menu-item
+          >
+          <el-menu-item v-if="logged" index="/demand/mine" aria-label="我的需求"
+            ><i class="el-icon-tickets" /><el-badge
+              v-if="collapsed && !mobile"
+              :value="counts.mineUnread"
+              :max="99"
+              :hidden="!counts.mineUnread"
+              class="nav-badge-compact"
+              title="存在未读更新的需求数" /><span slot="title"
+              >我的需求
+              <el-badge
+                :value="counts.mineUnread"
+                :max="99"
+                :hidden="!counts.mineUnread"
+                class="nav-count"
+                title="存在未读更新的需求数" /></span
+          ></el-menu-item>
+          <el-menu-item
+            v-if="logged && (state.handler || state.manage || state.approver)"
+            index="/demand/pending"
+            aria-label="待我处理"
+            ><i class="el-icon-bell" /><el-badge
+              v-if="collapsed && !mobile"
+              :value="todoCount"
+              :max="99"
+              :hidden="!todoCount"
+              class="nav-badge-compact"
+              title="待办数量（含待审批与未答复追问）" /><span slot="title"
+              >待我处理
+              <el-badge
+                :value="todoCount"
+                :max="99"
+                :hidden="!todoCount"
+                class="nav-count"
+                title="待办数量（含待审批与未答复追问）" /></span
+          ></el-menu-item>
+          <el-menu-item v-if="logged" index="/demand/publications" aria-label="需求台账"
+            ><i class="el-icon-notebook-2" /><el-badge
+              v-if="collapsed && !mobile"
+              :value="counts.publicationUnread"
+              :max="99"
+              :hidden="!counts.publicationUnread"
+              class="nav-badge-compact"
+              title="未读公示数" /><span slot="title"
+              >需求台账
+              <el-badge
+                :value="counts.publicationUnread"
+                :max="99"
+                :hidden="!counts.publicationUnread"
+                class="nav-count"
+                title="未读公示数" /></span
+          ></el-menu-item>
+          <el-menu-item
+            v-if="logged && state.documentAccess && !state.global"
+            index="/demand/manage"
+            aria-label="单据管理"
+            ><i class="el-icon-folder-checked" /><span slot="title">单据管理</span></el-menu-item
+          >
+          <el-menu-item v-if="logged && state.global" index="/demand/admin" aria-label="后台管理"
+            ><i class="el-icon-setting" /><span slot="title">后台管理</span></el-menu-item
+          >
+          <el-menu-item v-if="logged && state.org" index="/demand/users" aria-label="用户管理"
+            ><i class="el-icon-user" /><span slot="title">用户管理</span></el-menu-item
+          >
+          <el-menu-item index="/demand/lookup" aria-label="匿名需求查询"
+            ><i class="el-icon-search" /><span slot="title">匿名需求查询</span></el-menu-item
+          >
         </el-menu>
-        <div v-if="collapsed && !mobile && hasNotice" class="collapsed-notices">
-          <el-tooltip v-for="notice in activeNotices" :key="notice.path" :content="notice.label" placement="right"
-            ><button
-              class="collapsed-notice"
-              :aria-label="`${notice.label} ${notice.count}`"
-              @click="navigate(notice.path)"
-            >
-              <el-badge :value="notice.count" :max="99"><i :class="notice.icon" /></el-badge></button
-          ></el-tooltip>
-        </div>
         <div v-if="!collapsed || mobile" class="sidebar-foot">需求有回应 · 进度可追踪</div>
       </aside>
       <main class="demand-main" tabindex="-1"><router-view :key="$route.path" /></main>
@@ -146,6 +184,8 @@ export default {
     return {
       state: demandState,
       collapsed: localStorage.getItem('rm-sidebar-collapsed') === 'true',
+      menuTransitioning: false,
+      menuTimer: null,
       mobile: window.innerWidth < 768,
       drawer: false,
       timer: null
@@ -171,6 +211,9 @@ export default {
         approvalPending: badgeValue(this.state.approvalPending)
       }
     },
+    todoCount() {
+      return this.counts.pending + this.counts.approvalPending
+    },
     activeNotices() {
       return [
         { path: '/demand/mine', label: '我的需求：未读', icon: 'el-icon-document', count: this.counts.mineUnread },
@@ -178,13 +221,8 @@ export default {
           path: '/demand/pending',
           label: '待我处理：待办',
           icon: 'el-icon-tickets',
-          count: this.state.handler || this.state.manage ? this.counts.pending : 0
-        },
-        {
-          path: '/demand/approvals',
-          label: '待我审批：待办',
-          icon: 'el-icon-s-check',
-          count: this.state.approver ? this.counts.approvalPending : 0
+          count:
+            this.state.handler || this.state.manage || this.state.approver ? this.todoCount : 0
         },
         {
           path: '/demand/publications',
@@ -202,6 +240,9 @@ export default {
     },
     hasNotice() {
       return this.logged && this.activeNotices.length > 0
+    },
+    pageTitle() {
+      return (this.$route && this.$route.meta && this.$route.meta.title) || ''
     }
   },
   created() {
@@ -216,6 +257,7 @@ export default {
   },
   beforeDestroy() {
     clearInterval(this.timer)
+    clearTimeout(this.menuTimer)
     window.removeEventListener('resize', this.resize)
     document.removeEventListener('visibilitychange', this.focusRefresh)
     window.removeEventListener('demand-updated', this.refresh)
@@ -245,6 +287,11 @@ export default {
       else {
         this.collapsed = !this.collapsed
         localStorage.setItem('rm-sidebar-collapsed', String(this.collapsed))
+        this.menuTransitioning = !this.collapsed
+        clearTimeout(this.menuTimer)
+        this.menuTimer = setTimeout(() => {
+          this.menuTransitioning = false
+        }, 320)
       }
     },
     navigate(path) {
@@ -253,6 +300,9 @@ export default {
     },
     login() {
       this.$router.push({ path: '/login/entry', query: { redirect: this.$route.fullPath } })
+    },
+    accountCommand(command) {
+      if (command === 'logout') this.logout()
     },
     async logout() {
       await this.$store.dispatch('user/logout')
@@ -306,8 +356,32 @@ export default {
   display: flex;
   align-items: center;
   gap: 14px;
-  width: 230px;
+  width: auto;
   min-width: 0;
+}
+.header-page {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: 20px;
+  min-width: 0;
+}
+.header-page-divider {
+  width: 1px;
+  height: 18px;
+  flex: 0 0 1px;
+  border-radius: 1px;
+  background: rgba(31, 35, 41, 0.1);
+}
+.header-page-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1f2329;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
 }
 .demand-brand {
   display: flex;
@@ -323,11 +397,44 @@ export default {
   height: 28px;
   object-fit: contain;
 }
+/* 品牌名随侧栏收缩平滑收起，顶栏页名随之靠左。 */
+.demand-brand .ruima-brand-name {
+  max-width: 240px;
+  overflow: hidden;
+  transition: max-width 0.26s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease,
+    margin-left 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.demand-brand.is-compact .ruima-brand-name {
+  max-width: 0;
+  opacity: 0;
+  margin-left: -10px;
+}
 .header-account {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.header-account-menu {
+  display: inline-flex;
+  align-items: center;
+}
+.header-account-menu .account-avatar.is-trigger {
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease;
+}
+.header-account-menu .account-avatar.is-trigger:hover,
+.header-account-menu .account-avatar.is-trigger:focus-visible {
+  box-shadow: 0 0 0 3px rgba(51, 112, 255, 0.16);
+  outline: none;
+}
+.header-account-dropdown .el-dropdown-menu__item {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
 }
 .account-avatar {
   width: 34px;
@@ -385,8 +492,7 @@ export default {
   border: 0;
   background: transparent;
 }
-.demand-sidebar .el-menu-item,
-.demand-sidebar .el-submenu__title {
+.demand-sidebar .el-menu-item {
   height: 44px;
   line-height: 44px;
   padding: 0 16px;
@@ -397,29 +503,24 @@ export default {
   font-weight: 500;
   transition: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
-.demand-sidebar .el-menu-item i,
-.demand-sidebar .el-submenu__title i {
+.demand-sidebar .el-menu-item i {
   margin-right: 12px;
   color: #86868b;
   font-size: 16px;
   transition: all 0.25s ease;
 }
-.demand-sidebar .el-menu-item span,
-.demand-sidebar .el-submenu__title span {
+.demand-sidebar .el-menu-item span {
   transition: transform 0.25s ease;
 }
-.demand-sidebar .el-menu-item:hover,
-.demand-sidebar .el-submenu__title:hover {
+.demand-sidebar .el-menu-item:hover {
   background: rgba(0, 0, 0, 0.035);
   color: #1d1d1f;
 }
-.demand-sidebar .el-menu-item:hover i,
-.demand-sidebar .el-submenu__title:hover i {
+.demand-sidebar .el-menu-item:hover i {
   color: #1d1d1f;
   transform: scale(1.1);
 }
-.demand-sidebar .el-menu-item:hover span,
-.demand-sidebar .el-submenu__title:hover span {
+.demand-sidebar .el-menu-item:hover span {
   transform: translateX(2px);
 }
 .demand-sidebar .el-menu-item.is-active {
@@ -438,8 +539,52 @@ export default {
   margin-left: 8px;
   vertical-align: baseline;
 }
+.nav-badge-compact {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  animation: nav-badge-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) 0.04s both;
+}
+@keyframes nav-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
 .demand-sidebar .el-badge__content {
   border: 0;
+}
+.nav-group-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  margin: 12px 0 4px;
+  padding: 0 16px;
+  color: #86868b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  list-style: none;
+  overflow: hidden;
+  transition: height 0.26s cubic-bezier(0.4, 0, 0.2, 1), margin 0.26s cubic-bezier(0.4, 0, 0.2, 1),
+    padding 0.26s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.16s ease;
+}
+/* 收缩时分组标题高度归零，避免下方菜单项瞬间上跳。 */
+.nav-group-title.is-hidden {
+  height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+}
+.nav-group-title i {
+  font-size: 14px;
 }
 .sidebar-foot {
   margin-top: auto;
@@ -451,7 +596,7 @@ export default {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 20px 20px 20px 0;
+  padding: 20px;
   box-sizing: border-box;
 }
 .collapsed .demand-sidebar {
@@ -461,19 +606,59 @@ export default {
 .collapsed .demand-sidebar .el-menu--collapse {
   width: 56px;
 }
-.collapsed-notices {
-  display: grid;
-  gap: 20px;
-  justify-content: center;
-  padding-top: 28px;
+.collapsed .demand-sidebar .el-menu-item i {
+  margin: 0;
+  width: 16px;
 }
-.collapsed-notice {
-  border: 0;
-  background: transparent;
-  color: #606266;
-  font-size: 20px;
-  padding: 8px;
-  cursor: pointer;
+@media (min-width: 768px) {
+  /* 收缩态菜单依赖 Element 的悬停提示，侧栏不能裁剪弹出层。 */
+  .collapsed .demand-sidebar {
+    overflow: visible;
+  }
+  /* 收缩/展开过渡：侧栏、菜单宽度与菜单文字同步，260ms 与品牌名一致。 */
+  .demand-sidebar {
+    transition: width 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .demand-sidebar .el-menu {
+    width: 206px;
+    transition: width 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .collapsed .demand-sidebar .el-menu {
+    width: 56px;
+  }
+  /* 展开时菜单文字随侧栏宽度淡入；收缩态文字由 Element 收进悬停提示。 */
+  .menu-transitioning .demand-sidebar .el-menu .el-menu-item > span {
+    display: inline-block;
+    overflow: hidden;
+    white-space: nowrap;
+    animation: nav-label-in 0.26s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+}
+@keyframes nav-label-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@media (min-width: 768px) and (max-height: 720px) {
+  .collapsed .demand-sidebar {
+    overflow-y: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demand-sidebar,
+  .demand-sidebar .el-menu,
+  .demand-sidebar .el-menu .el-menu-item > span,
+  .nav-group-title,
+  .demand-brand .ruima-brand-name,
+  .nav-badge-compact {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 .demand-page {
   background: #fff;
@@ -491,19 +676,17 @@ export default {
   color: #1f2329;
   letter-spacing: -0.5px;
 }
-.demand-subtitle {
-  color: #646a73;
-  font-size: 13px;
-  margin: 0;
-  line-height: 1.7;
-}
-.demand-title-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 0 4px;
-  margin-bottom: 24px;
+/* 页面标题仅保留给读屏与自动化断言，视觉上不占空间。 */
+.demand-sr-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .demand-toolbar {
   display: flex;
@@ -525,6 +708,39 @@ export default {
 }
 .demand-toolbar > .el-date-editor {
   width: 280px;
+}
+.demand-toolbar .toolbar-search {
+  width: 220px;
+}
+.demand-toolbar .toolbar-select {
+  width: 150px;
+}
+.demand-toolbar .toolbar-date {
+  width: 280px;
+}
+/* 手机端工具栏的分组容器在桌面只做语义包裹，不参与布局。 */
+.demand-toolbar-search,
+.demand-filter-panel,
+.demand-toolbar-actions,
+.demand-filter-panel-actions {
+  display: contents;
+}
+.demand-mobile-only {
+  display: none !important;
+}
+.demand-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #3370ff;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
 }
 .demand-toolbar .el-input__inner,
 .demand-toolbar .el-textarea__inner {
@@ -559,16 +775,22 @@ export default {
   background: #f1f2f5;
   border-color: transparent;
 }
-.demand-toolbar .el-button:hover {
+.demand-toolbar .el-button:hover,
+.demand-toolbar .el-button:focus {
   background: #e8ebf0;
   color: #1f2329;
+  border-color: transparent;
+}
+.demand-toolbar .el-button:focus-visible {
+  box-shadow: 0 0 0 3px rgba(51, 112, 255, 0.18);
 }
 .demand-toolbar .el-button--primary {
   color: #fff;
   background: #3370ff;
   border-color: #3370ff;
 }
-.demand-toolbar .el-button--primary:hover {
+.demand-toolbar .el-button--primary:hover,
+.demand-toolbar .el-button--primary:focus {
   color: #fff;
   background: #5a8fec;
   border-color: #5a8fec;
@@ -791,6 +1013,15 @@ export default {
 .demand-table-compact .request-title .el-tag,
 .demand-table-compact .request-meta .el-tag {
   margin-left: 4px;
+}
+/* 待审批行第二行：允许换行，避免 1024 宽度下级别/部门/候选人被省略号截断。 */
+.demand-table-compact .approval-hint {
+  display: block;
+  margin-top: 2px;
+  color: #e6a23c;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
 }
 .demand-page .el-empty {
   padding: 50px 0;
@@ -1200,12 +1431,240 @@ export default {
   background: #3370ff;
   border-color: #3370ff;
 }
+.demand-window {
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.18), 0 4px 16px rgba(15, 23, 42, 0.06);
+  transition: opacity 0.16s ease, box-shadow 0.16s ease;
+}
+.demand-window.is-dragging {
+  opacity: 0.84;
+  box-shadow: 0 16px 44px rgba(15, 23, 42, 0.16);
+  transition: none;
+}
+.demand-window.is-resizing {
+  transition: none;
+}
+.demand-window.is-dragging .detail-head,
+.demand-window.is-dragging .el-dialog__header {
+  cursor: grabbing;
+}
+body.demand-window-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+body.demand-window-resizing {
+  cursor: nwse-resize;
+  user-select: none;
+}
+.demand-window.is-fullscreen {
+  border: 0;
+  border-radius: 0;
+}
+.demand-window .detail-head,
+.demand-window .el-dialog__header {
+  cursor: grab;
+  touch-action: none;
+}
+.demand-window .detail-head-tools,
+.demand-window .detail-action-bar,
+.demand-window .el-dialog__headerbtn {
+  cursor: default;
+}
+.demand-window-grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 32px;
+  color: #b3bdcc;
+  font-size: 15px;
+  line-height: 1;
+  cursor: grab;
+  transition: color 0.15s;
+}
+.demand-window-grip:hover {
+  color: #7b8798;
+}
+.demand-window.is-dragging .demand-window-grip {
+  cursor: grabbing;
+}
+.demand-window .el-form-item {
+  margin-bottom: 12px;
+}
+.demand-window .el-form-item__label {
+  color: #5b6472;
+  font-size: 13px;
+  line-height: 1.5;
+  padding-bottom: 6px;
+}
+.demand-window .el-input__inner,
+.demand-window .el-textarea__inner {
+  border-color: #dfe4ec;
+  border-radius: 6px;
+}
+.demand-window .el-input__inner:focus,
+.demand-window .el-textarea__inner:focus {
+  border-color: #3370ff;
+  box-shadow: 0 0 0 3px rgba(51, 112, 255, 0.12);
+}
+.demand-window .el-button {
+  border-radius: 6px;
+}
+.demand-detail-dialog {
+  max-width: calc(100vw - 48px);
+}
+.demand-detail-dialog .el-dialog__header {
+  display: none;
+}
+.demand-detail-dialog .el-dialog__body {
+  height: min(90vh, 900px);
+  padding: 0;
+  overflow: hidden;
+}
+.demand-detail-dialog.is-fullscreen {
+  max-width: none;
+}
+.demand-detail-dialog.is-fullscreen .el-dialog__body {
+  height: 100%;
+}
+.demand-detail-dialog .el-form-item__content {
+  overflow-wrap: anywhere;
+}
+.demand-detail-dialog .el-textarea__inner {
+  resize: vertical;
+}
+.demand-detail-dialog .el-button--primary,
+.demand-action-dialog .el-button--primary {
+  background: #3370ff;
+  border-color: #3370ff;
+}
+.demand-action-dialog {
+  max-width: calc(100vw - 32px);
+}
+.el-dialog__wrapper[data-demand-window-centered] {
+  display: flex;
+}
+.el-dialog__wrapper[data-demand-window-centered] > .el-dialog {
+  flex: 0 0 auto;
+  margin: auto !important;
+}
+.demand-action-dialog .el-dialog__header {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid #e8edf5;
+  background: #fbfcfe;
+}
+.demand-action-dialog .el-dialog__title {
+  color: #303133;
+  font-size: 16px;
+  font-weight: 600;
+}
+.demand-action-dialog .el-dialog__headerbtn {
+  top: 16px;
+  right: 20px;
+}
+.demand-action-dialog .el-dialog__body {
+  max-height: min(66vh, 680px);
+  padding: 18px 20px;
+  overflow-y: auto;
+}
+.demand-action-dialog .el-dialog__footer {
+  padding: 12px 20px 16px;
+  border-top: 1px solid #e8edf5;
+  background: #fafbfc;
+}
+.demand-action-dialog .el-dialog__footer .el-button {
+  min-width: 84px;
+}
+.demand-action-dialog.is-fullscreen {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  height: 100%;
+  border-radius: 0;
+}
+.demand-action-dialog.is-fullscreen .el-dialog__body {
+  flex: 1;
+  max-height: none;
+  overflow-y: auto;
+}
+.demand-action-dialog .el-form-item__content {
+  overflow-wrap: anywhere;
+}
+.demand-action-dialog .el-textarea__inner {
+  resize: vertical;
+}
+.el-dialog__wrapper[data-demand-window-resizable] > .el-dialog:not(.is-fullscreen)::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 10;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background-image: linear-gradient(
+    135deg,
+    transparent 0 45%,
+    #b6c1d1 45% 53%,
+    transparent 53% 67%,
+    #b6c1d1 67% 75%,
+    transparent 75%
+  );
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.el-dialog__wrapper[data-demand-window-resizable] > .el-dialog:not(.is-fullscreen):hover::after {
+  background-color: rgba(51, 112, 255, 0.06);
+}
+.el-dialog__wrapper[data-demand-window-resized] > .el-dialog:not(.is-fullscreen) {
+  width: var(--demand-window-width) !important;
+  height: var(--demand-window-height) !important;
+}
+.el-dialog__wrapper[data-demand-window-resized] > .demand-detail-dialog:not(.is-fullscreen),
+.el-dialog__wrapper[data-demand-window-resized] > .demand-action-dialog:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
+}
+.el-dialog__wrapper[data-demand-window-resized] > .demand-detail-dialog:not(.is-fullscreen) .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+.el-dialog__wrapper[data-demand-window-resized] > .demand-action-dialog:not(.is-fullscreen) .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+.demand-window-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 28px;
+}
+.demand-window-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.demand-window-title .demand-window-maximize {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .demand-window {
+    transition: none;
+  }
+}
 .demand-overlay {
   display: none;
 }
 @media (max-width: 1200px) {
   .demand-main {
-    padding: 16px 16px 16px 0;
+    padding: 16px;
   }
   .demand-page {
     padding: 24px;
@@ -1219,29 +1678,46 @@ export default {
     height: 58px;
     padding: 0 12px;
   }
+  .demand-header .el-button.is-circle {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
   .header-left {
-    width: auto;
+    flex: 1 1 auto;
     gap: 8px;
+    overflow: hidden;
+  }
+  .header-page {
+    display: none;
   }
   .demand-brand {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
     font-size: 16px;
   }
   .demand-brand > img {
     display: none;
   }
-  .header-account {
-    gap: 8px;
-  }
-  .account-avatar {
-    width: 30px;
-    height: 30px;
-    font-size: 12px;
-  }
-  .account-name {
-    max-width: 64px;
+  .demand-brand .ruima-brand-name {
+    min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .header-account {
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+  .account-name {
+    display: none;
+  }
+  .account-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
   }
   .demand-sidebar,
   .collapsed .demand-sidebar {
@@ -1277,13 +1753,103 @@ export default {
     font-size: 21px;
   }
   .demand-toolbar {
-    gap: 10px;
-    padding: 8px 10px;
+    gap: 8px;
+    padding: 10px;
+    align-items: stretch;
   }
   .demand-toolbar > .el-input,
   .demand-toolbar > .el-select,
   .demand-toolbar > .el-date-editor {
     width: 100%;
+  }
+  .demand-toolbar-search {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    order: 1;
+  }
+  .demand-toolbar .toolbar-search {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+  .demand-toolbar .toolbar-search-submit {
+    display: inline-flex;
+    flex: 0 0 64px;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+  }
+  .demand-toolbar .toolbar-search .el-input__inner {
+    height: 40px;
+    line-height: 40px;
+    font-size: 14px;
+  }
+  .demand-filter-panel {
+    display: none;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid #eef1f5;
+    order: 3;
+  }
+  .demand-toolbar.is-filter-open .demand-filter-panel {
+    display: flex;
+  }
+  .demand-filter-panel .toolbar-select,
+  .demand-filter-panel .toolbar-date {
+    width: 100%;
+  }
+  .demand-toolbar .toolbar-select .el-input__inner,
+  .demand-toolbar .toolbar-date.el-range-editor {
+    height: 40px;
+    line-height: 40px;
+  }
+  .demand-filter-panel-actions {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+  }
+  .demand-filter-panel-actions .el-button {
+    flex: 1 1 0;
+    height: 40px;
+    margin: 0;
+  }
+  .demand-toolbar-actions {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    order: 2;
+  }
+  .demand-toolbar-actions > .el-button {
+    flex: 0 0 auto;
+    height: 40px;
+    margin: 0;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  .demand-mobile-only {
+    display: inline-flex !important;
+  }
+  .demand-desktop-only {
+    display: none !important;
+  }
+  .demand-filter-toggle.is-open {
+    background: #e8efff;
+    color: #3370ff;
+  }
+  .demand-toolbar-more {
+    flex: 0 0 40px;
+  }
+  .demand-toolbar-more .el-button {
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
   }
   .demand-toolbar-end {
     width: 100%;
@@ -1300,24 +1866,36 @@ export default {
     width: 100%;
     flex-wrap: wrap;
   }
-  .demand-title-row {
-    flex-wrap: wrap;
-  }
   .demand-card-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
   .demand-card-cover {
-    flex-basis: 96px;
-    height: 96px;
+    flex: 0 0 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    background: linear-gradient(90deg, #eef4ff 0%, #f7faff 72%, #fff 100%);
   }
-  .demand-card-cover-pattern svg {
-    width: 64px;
-    height: 64px;
+  .demand-card-cover-pattern {
+    display: none;
+  }
+  .demand-card-type {
+    position: static;
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 1.3;
   }
   .demand-card-body,
   .demand-card-compact .demand-card-body {
     padding: 14px 16px 12px;
+  }
+  .demand-card-desc,
+  .demand-card-kicker,
+  .demand-card-time {
+    color: #6b7280;
   }
   .demand-card-actions {
     padding: 10px 12px;
@@ -1343,8 +1921,42 @@ export default {
     padding: 18px 16px 0;
   }
   .demand-page .el-button,
-  .demand-detail-drawer .el-button {
+  .demand-detail-drawer .el-button,
+  .demand-detail-dialog .el-button,
+  .demand-action-dialog .el-button {
     min-height: 40px;
+  }
+  .demand-action-dialog .el-dialog__header {
+    padding: 14px 16px 12px;
+  }
+  .demand-action-dialog .demand-window-title {
+    padding-right: 40px;
+  }
+  .demand-action-dialog .el-dialog__headerbtn {
+    top: 14px;
+    right: 14px;
+    width: 40px;
+    height: 40px;
+  }
+  .demand-action-dialog .el-dialog__body {
+    padding: 14px 16px;
+    font-size: 14px;
+  }
+  .demand-action-dialog .el-textarea__inner {
+    min-height: 150px;
+    font-size: 14px;
+  }
+  .demand-action-dialog .el-dialog__footer {
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  }
+  .demand-action-dialog .el-dialog__footer .el-button {
+    min-width: 0;
+  }
+  .demand-window .detail-head {
+    touch-action: auto;
+  }
+  .demand-window .detail-action-bar {
+    touch-action: pan-x;
   }
   .demand-detail-drawer .el-form-item__label {
     float: none;
@@ -1353,11 +1965,6 @@ export default {
   }
   .demand-detail-drawer .el-form-item__content {
     margin-left: 0 !important;
-  }
-}
-@media (max-width: 375px) {
-  .account-name {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

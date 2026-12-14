@@ -12,6 +12,7 @@ export default { name: 'BrandLogo', props: { compact: Boolean } }
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   max-width: 100%;
   vertical-align: middle;
   color: inherit;
@@ -23,6 +24,9 @@ export default { name: 'BrandLogo', props: { compact: Boolean } }
   flex-shrink: 0;
 }
 .ruima-brand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 18px;
   font-weight: 600;
   white-space: nowrap;
