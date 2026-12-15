@@ -3343,6 +3343,8 @@ test('admin enables leader approval and disables anonymous', async ({ page }) =>
   await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'all')
   await page.goto('/demand/admin'); const approvalDrawer = await openCollectionSettings(page, '信息化需求征集')
   await expect(approvalDrawer.locator('.el-form-item').filter({ hasText: '审批方式' }).locator('.demand-muted')).toContainText('开启主管审批后，各部门主管默认可在需求台账只读查看本部门及下级部门提交的需求')
+  await expect(approvalDrawer.locator('.el-form-item').filter({ hasText: '审批方式' }).locator('.demand-muted')).toContainText('填报人本人任部门主管的层级自动跳过')
+  await expect(approvalDrawer.locator('.el-form-item').filter({ hasText: '审批方式' }).locator('.demand-muted')).toContainText('填报人本人任部门主管的层级与无主管的部门自动跳过')
   await approvalDrawer.locator('.el-radio').filter({ hasText: '直属主管审批' }).click()
   const anonymousSwitch = approvalDrawer.locator('.el-form-item').filter({ hasText: '允许匿名填写' }).locator('.el-switch')
   await expect(anonymousSwitch).toHaveClass(/is-disabled/)
