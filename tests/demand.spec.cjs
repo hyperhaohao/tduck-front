@@ -754,7 +754,10 @@ async function mockApi(page, role = 'all', opts = {}) {
         if (scope === 'involved') {
           // 已处理页签返回一条独立的办结记录；全部页签返回两者并集。
           const handledRow = { ...rowB, id: 'demand-handled', title: '已处理过的需求', decision: 'ACCEPTED', progress: 'COMPLETED', collectOnly: false, approvalStatus: 'NONE', handlerName: '测试经办人' }
-          if (view === 'handled') rows = [handledRow]
+          if (options.unreadHandledOnly) {
+            const unreadHandled = { ...handledRow, unread: true }
+            rows = view === 'pending' ? [] : [unreadHandled]
+          } else if (view === 'handled') rows = [handledRow]
           else if (!view) rows = [...rows, handledRow]
         }
         data =
@@ -772,9 +775,11 @@ async function mockApi(page, role = 'all', opts = {}) {
       const pending = { ...all[0], unread: options.collectOnly ? 1 : 0, pending: 2, collectOnly }
       const handled = { ...all[0], total: 2, unread: 0, pending: 1, canManage, collectOnly }
       const approvalSummary = [{ ...all[0], total: 1, unread: 0, pending: 1, collectOnly: false, approvalStatus: 'PENDING', approvalMode: options.approvalMode || 'DIRECT', approvalStep: options.approvalStep || 1, approvalDeptName: options.approvalDeptName || '技术部', approvalApprovers: options.approvalApprovers || ['人员20'] }]
-      const involved = options.approver
-        ? [{ ...all[0], total: 1, unread: 0, pending: 1, canManage: false, canHandle: false, collectOnly: false }]
-        : role === 'handlerOnly' ? [handled] : role === 'assigned' ? [all[0]] : all
+      const involved = options.unreadHandledOnly
+        ? [{ ...all[0], total: 1, unread: 1, pending: 0, collectOnly: false }]
+        : options.approver
+          ? [{ ...all[0], total: 1, unread: 0, pending: 1, canManage: false, canHandle: false, collectOnly: false }]
+          : role === 'handlerOnly' ? [handled] : role === 'assigned' ? [all[0]] : all
       data = scope === 'approval'
         ? approvalSummary
         : scope === 'involved' ? involved
@@ -3393,6 +3398,46 @@ test('pending page separates pending and handled tabs', async ({ page }) => {
   await expect(page.locator('.request-title').filter({ hasText: '已处理过的需求' })).toBeVisible()
 })
 
+test('pending card with only unread handled update opens handled tab with unread row', async ({ page }) => {
+  let listUrl = ''
+  page.on('request', req => { if (req.url().includes('/demand-api/requests?') && !req.url().includes('/summary')) listUrl = req.url() })
+  await login(page); await mockApi(page, 'all', { unreadHandledOnly: true }); await page.goto('/demand/pending')
+  const card = page.getByRole('button', { name: '进入信息化需求征集' })
+  await expect(card).toContainText('需求 1')
+  await expect(card).toContainText('未读 1')
+  await expect(card).not.toContainText('待办')
+  await card.click()
+  const tabs = page.locator('.demand-status-tabs')
+  await expect(tabs.locator('.el-radio-button.is-active')).toHaveText('已处理')
+  await expect.poll(() => listUrl).toContain('scope=involved')
+  await expect.poll(() => listUrl).toContain('view=handled')
+  const handledRow = page.locator('.demand-list-desktop .request-title').filter({ hasText: '已处理过的需求' })
+  await expect(handledRow).toBeVisible()
+  await expect(handledRow.locator('.el-tag').filter({ hasText: '未读' })).toBeVisible()
+  await tabs.getByText('待处理', { exact: true }).click()
+  await expect.poll(() => listUrl).toContain('view=pending')
+  await expect(page.locator('.demand-list-desktop .el-table__empty-text')).toContainText('暂无需求')
+  await expect(page.locator('.demand-list-mobile')).toContainText('暂无待处理需求')
+  await tabs.getByText('全部', { exact: true }).click()
+  const allRow = page.locator('.demand-list-desktop .request-title').filter({ hasText: '已处理过的需求' })
+  await expect(allRow).toBeVisible()
+  await expect(allRow.locator('.el-tag').filter({ hasText: '未读' })).toBeVisible()
+})
+
+test('mobile pending unread handled card opens handled tab and keeps unread tag', async ({ page }) => {
+  let listUrl = ''
+  page.on('request', req => { if (req.url().includes('/demand-api/requests?') && !req.url().includes('/summary')) listUrl = req.url() })
+  await page.setViewportSize({ width: 390, height: 844 }); await login(page); await mockApi(page, 'all', { unreadHandledOnly: true }); await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await expect(page.locator('.demand-status-tabs .el-radio-button.is-active')).toHaveText('已处理')
+  await expect.poll(() => listUrl).toContain('view=handled')
+  const mobileRow = page.locator('.demand-list-mobile .demand-card').filter({ hasText: '已处理过的需求' })
+  await expect(mobileRow).toBeVisible()
+  await expect(mobileRow.locator('.el-tag').filter({ hasText: '未读' })).toBeVisible()
+  await noOverflow(page)
+  await page.screenshot({ path: 'test-results/mobile-pending-unread-handled-390.png', fullPage: true, animations: 'disabled' })
+})
+
 test('mine page has no pending tabs', async ({ page }) => {
   await login(page); await mockApi(page); await page.goto('/demand/mine')
   await page.getByRole('button', { name: '进入信息化需求征集' }).click()
@@ -3810,6 +3855,47 @@ test('detail status card keeps assignment, outcome, extension and publication vi
   await expect(status.locator('.detail-status-row').filter({ hasText: '公示状态' })).toContainText('简要公示')
   await expect(status.locator('.detail-status-row').filter({ hasText: '公示状态' })).toContainText('简要公示：简要公示标题')
   await page.screenshot({ path: 'test-results/detail-status-card-1280.png', animations: 'disabled' })
+  await noOverflow(page)
+})
+
+test('detail status card stacks rows with full-width notes on desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await login(page)
+  await mockApi(page, 'all', {
+    dueAt: '2026-12-20 18:00:00',
+    dueStatus: 'DUE_SOON',
+    canUrge: true,
+    canDecideExtension: true,
+    extension: {
+      status: 'PENDING', dueAt: '2026-12-25 18:00:00', reason: '需要协调外部供应商',
+      applyAt: '2026-12-11 09:00:00', decidedByName: null, decidedAt: null, comment: ''
+    },
+    publication: { id: 'pub-1', mode: 'BRIEF', title: '简要公示标题', published: true, archived: false, version: 1 }
+  })
+  await page.goto('/demand/pending'); await page.getByRole('button', { name: '进入信息化需求征集' }).click(); await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const status = detailDialog(page).locator('.detail-status-card')
+  const rows = status.locator('.detail-status-row')
+  await expect(rows).toHaveCount(3)
+  await expect(status).toBeVisible()
+  const layout = await rows.evaluateAll((els) => els.map((el) => {
+    const box = el.getBoundingClientRect()
+    const label = el.querySelector('dt').getBoundingClientRect()
+    const content = el.querySelector('dd').getBoundingClientRect()
+    const style = getComputedStyle(el)
+    return { top: box.top, width: box.width, labelWidth: label.width, contentWidth: content.width, display: style.display, tracks: style.gridTemplateColumns.split(' ').length }
+  }))
+  // 纵向堆叠：三行依次向下、每行铺满卡片内容宽度；标签在左、内容通栏在右。
+  expect(layout[1].top).toBeGreaterThan(layout[0].top + 20)
+  expect(layout[2].top).toBeGreaterThan(layout[1].top + 20)
+  expect(layout.every((row) => row.display === 'grid' && row.tracks === 2)).toBeTruthy()
+  expect(layout.every((row) => row.width > 500)).toBeTruthy()
+  expect(layout.every((row) => row.contentWidth > 400)).toBeTruthy()
+  expect(layout.every((row) => row.contentWidth > row.labelWidth * 4)).toBeTruthy()
+  const noteWidth = await status.locator('.detail-status-row').filter({ hasText: '采纳与实施' }).locator('.detail-status-note').filter({ hasText: '采纳说明' }).evaluate((el) => el.getBoundingClientRect().width)
+  expect(noteWidth).toBeGreaterThan(400)
+  await noOverflow(page)
+  await page.screenshot({ path: 'test-results/detail-status-card-stacked-1280.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.screenshot({ path: 'test-results/detail-status-card-stacked-1440.png', animations: 'disabled' })
   await noOverflow(page)
 })
 

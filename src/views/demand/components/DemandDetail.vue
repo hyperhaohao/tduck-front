@@ -1849,9 +1849,9 @@ export default {
 .detail-status-row {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
-  gap: 14px;
-  padding: 8px 0;
-  border-bottom: 1px dashed #e8edf5;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid #eef1f6;
 }
 .detail-status-row:first-child {
   padding-top: 0;
@@ -1863,7 +1863,7 @@ export default {
 .detail-status-row dt {
   color: #8a94a6;
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 1.7;
 }
 .detail-status-row dd {
   display: flex;
@@ -1872,7 +1872,7 @@ export default {
   gap: 6px 8px;
   min-width: 0;
   margin: 0;
-  line-height: 1.65;
+  line-height: 1.7;
 }
 .detail-status-row dd strong {
   font-size: 14px;
@@ -1887,28 +1887,8 @@ export default {
   margin: 0;
   color: #606266;
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-wrap: anywhere;
-}
-@media (min-width: 1200px) {
-  .detail-status-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-  }
-  .detail-status-row {
-    display: block;
-    padding: 0;
-    border-bottom: 0;
-  }
-  .detail-status-row dt {
-    margin-bottom: 3px;
-  }
-  .detail-status-row dd {
-    display: block;
-  }
-  .detail-status-note {
-    margin-top: 3px;
-  }
 }
 .original-fields {
   margin: 0;
@@ -2178,7 +2158,7 @@ export default {
   }
   .detail-status-row {
     grid-template-columns: 84px minmax(0, 1fr);
-    gap: 10px;
+    gap: 12px;
   }
 }
 @media (max-width: 960px) {

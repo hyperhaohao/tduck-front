@@ -164,7 +164,7 @@
           ><template slot-scope="s"
             ><div class="request-title" :title="rowTitleTip(s.row)">
               <span class="request-summary">{{ rowSummary(s.row) }}</span>
-              <el-tag v-if="s.row.unread && (!pending || s.row.collectOnly)" type="danger" size="mini">未读</el-tag>
+              <el-tag v-if="showRowUnread(s.row)" type="danger" size="mini">未读</el-tag>
               <template v-if="s.row.collectOnly">
                 <el-tag type="info" size="mini">只收集</el-tag>
               </template>
@@ -251,7 +251,7 @@
           <div class="demand-card-body">
             <div class="demand-card-title-row">
               <h3 class="demand-card-title">{{ rowSummary(row) }}</h3>
-              <el-tag v-if="row.unread && (!pending || row.collectOnly)" type="danger" size="mini">未读</el-tag>
+              <el-tag v-if="showRowUnread(row)" type="danger" size="mini">未读</el-tag>
             </div>
             <p class="demand-card-kicker">{{ row.requestNo }}</p>
             <p class="demand-card-line">{{ plain(row.formName) }} · {{ row.approvalStatus === 'PENDING' ? approvalHint(row) : row.handlerName || '待分派' }}</p>
@@ -583,10 +583,23 @@ export default {
       this.selectedFormHandleDays =
         item.handleDays === null || item.handleDays === undefined ? null : Number(item.handleDays)
       this.selectedFormCollectOnly = !!item.collectOnly
-      this.viewTab = 'pending'
+      this.viewTab = this.initialViewTab(item)
       this.resetQuery()
       this.query.formKey = item.formKey
       this.load()
+    },
+    initialViewTab(item) {
+      if (!this.pending) return 'pending'
+      const pendingCount = Math.max(0, Number(item.pending) || 0)
+      const unreadCount = Math.max(0, Number(item.unread) || 0)
+      // 未读统计包含已处理需求的新更新；没有待办时直接落到「已处理」，避免进入空的「待处理」。
+      return pendingCount === 0 && unreadCount > 0 ? 'handled' : 'pending'
+    },
+    showRowUnread(row) {
+      if (!row || !row.unread) return false
+      if (!this.pending) return true
+      // 待处理页签保持只收集未读提示；已处理/全部页签展示所有未读更新。
+      return this.viewTab !== 'pending' || !!row.collectOnly
     },
     backToForms() {
       this.selectedFormKey = ''
