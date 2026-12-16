@@ -99,6 +99,12 @@ const deletedFormsSeed = [
   { formKey: 'E', name: '空收集单', demandCount: 0, dataCount: 0, deletedAt: '2026-11-16 10:10:00', deletedByName: '维护管理员' }
 ]
 let deletedForms = []
+const deletedDemandsSeed = [
+  { id: 'deleted-demand-1', title: '已删除的旧需求', requestNo: 'REQ-20261116-DEL001', formKey: 'D', formName: '已删除收集单', submitterName: '测试员工', deletedAt: '2026-11-16 10:05:00', deletedByName: '维护管理员' },
+  { id: 'deleted-demand-2', title: '已删除的报表需求', requestNo: 'REQ-20261116-DEL002', formKey: 'A', formName: '信息化需求征集', submitterName: '测试员工', deletedAt: '2026-11-16 10:15:00', deletedByName: '测试管理员' }
+]
+let deletedDemands = []
+let hiddenDemandIds = new Set()
 const departmentSeed = [
   { deptKey: 'D1', name: '技术部', parentKey: null, path: '/D1', sortNo: 1, memberCount: 3 },
   { deptKey: 'D2', name: '研发组', parentKey: 'D1', path: '/D1/D2', sortNo: 2, memberCount: 2 }
@@ -242,6 +248,8 @@ async function mockApi(page, role = 'all', opts = {}) {
     : []
   const requiredSubmittedCount = requiredMembersSeed.filter((member) => member.submitted).length
   deletedForms = deletedFormsSeed.map((item) => ({ ...item }))
+  deletedDemands = deletedDemandsSeed.map((item) => ({ ...item }))
+  hiddenDemandIds = new Set()
   deletedFormBackup = {}
   requiredSettings = {
     roundMode: opts.required ? 'SINGLE' : 'NONE',
@@ -535,8 +543,35 @@ async function mockApi(page, role = 'all', opts = {}) {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
     }
     if (/^\/demand-api\/requests\/[^/]+\/delete$/.test(api) && route.request().method() === 'POST') {
-      const id = api.split('/')[3]
+      const id = decodeURIComponent(api.split('/')[3])
       calls.push({ type: 'deleteDemand', id, body: route.request().postDataJSON() })
+      hiddenDemandIds.add(id)
+      const source = [row, rowA2, rowB].find((item) => item.id === id) || { ...detail, id }
+      if (!deletedDemands.some((item) => item.id === id)) {
+        deletedDemands.unshift({
+          id,
+          title: source.title,
+          requestNo: source.requestNo,
+          formKey: source.formKey,
+          formName: source.formName,
+          submitterName: source.submitterName || '测试员工',
+          deletedAt: '2026-12-16 10:00:00',
+          deletedByName: '测试管理员'
+        })
+      }
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
+    }
+    if (/^\/demand-api\/requests\/[^/]+\/restore$/.test(api) && route.request().method() === 'POST') {
+      const id = decodeURIComponent(api.split('/')[3])
+      calls.push({ type: 'restoreDemand', id })
+      deletedDemands = deletedDemands.filter((item) => item.id !== id)
+      hiddenDemandIds.delete(id)
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
+    }
+    if (/^\/demand-api\/requests\/[^/]+\/purge$/.test(api) && route.request().method() === 'POST') {
+      const id = decodeURIComponent(api.split('/')[3])
+      calls.push({ type: 'purgeDemand', id })
+      deletedDemands = deletedDemands.filter((item) => item.id !== id)
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
     }
     if (/^\/demand-api\/requests\/[^/]+\/attachment$/.test(api) && route.request().method() === 'POST') {
@@ -793,7 +828,18 @@ async function mockApi(page, role = 'all', opts = {}) {
           scope === 'ledger' && role === 'handlerOnly'
             ? { rows: [{ ...row, ...dueFields, approvalStatus: listApprovalStatus, collectOnly }], total: 1 }
             : { rows, total: rows.length }
+        if (data && Array.isArray(data.rows)) {
+          data.rows = data.rows.filter((item) => !hiddenDemandIds.has(item.id))
+          data.total = data.rows.length
+        }
       }
+    }
+    else if (api === '/demand-api/requests/deleted') {
+      calls.push({ type: 'listDeletedDemands' })
+      const global = role === 'all'
+      const canManage = global || role === 'manager' || role === 'assigned'
+      const visible = global ? deletedDemands : canManage ? deletedDemands.filter((item) => item.formKey === 'A') : []
+      data = visible.map((item) => ({ ...item, canRestore: true, canPurge: global }))
     }
     else if (api === '/demand-api/requests/summary') {
       const scope = url.searchParams.get('scope')
@@ -1219,17 +1265,20 @@ test('manager deletes demand rows and collection publications', async ({ page })
   const row = page.locator('.demand-list-desktop tr').filter({ hasText: '优化设备维护记录查询' })
   await expect(row).toBeVisible()
   await row.getByRole('button', { name: '删除', exact: true }).click()
-  const box = page.locator('.el-message-box'); await expect(box).toContainText('原答卷仍保留在原表单数据中')
+  const box = page.locator('.el-message-box'); await expect(box).toContainText('移入回收站'); await expect(box).toContainText('原答卷仍保留在原表单数据中')
   await box.getByRole('button', { name: '确认删除' }).click()
-  await expect(page.getByText('需求已删除', { exact: true })).toBeVisible()
+  await expect(page.getByText('需求已移入回收站', { exact: true })).toBeVisible()
   expect(calls.some((c) => c.type === 'deleteDemand' && c.id === 'demand-1')).toBeTruthy()
+  await expect(row).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 }); await page.reload()
-  const card = page.locator('.demand-list-mobile .demand-card').filter({ hasText: '优化设备维护记录查询' })
+  const card = page.locator('.demand-list-mobile .demand-card').filter({ hasText: '新增报表导出字段' })
   await expect(card).toBeVisible()
   await card.getByRole('button', { name: '删除', exact: true }).click()
-  await page.locator('.el-message-box').getByRole('button', { name: '确认删除' }).click()
-  await expect(page.getByText('需求已删除', { exact: true })).toBeVisible()
+  const mobileBox = page.locator('.el-message-box'); await expect(mobileBox).toContainText('移入回收站')
+  await mobileBox.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('需求已移入回收站', { exact: true })).toBeVisible()
   expect(calls.filter((c) => c.type === 'deleteDemand').length).toBe(2)
+  expect(calls.some((c) => c.type === 'deleteDemand' && c.id === 'demand-3')).toBeTruthy()
   await noOverflow(page)
 })
 test('ordinary user has no publication archive or delete actions', async ({ page }) => {
@@ -2101,9 +2150,9 @@ test('global admin deletes a demand from the admin table', async ({ page }) => {
   await page.goto('/demand/publications?tab=requirements'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   const row = page.locator('.demand-list-desktop tr').filter({ hasText: '优化设备维护记录查询' })
   await row.getByRole('button', { name: '删除' }).click()
-  const box = page.locator('.el-message-box'); await expect(box).toContainText('原答卷仍保留在原表单数据中')
+  const box = page.locator('.el-message-box'); await expect(box).toContainText('移入回收站'); await expect(box).toContainText('原答卷仍保留在原表单数据中')
   await box.getByRole('button', { name: '确认删除' }).click()
-  await expect(page.getByText('需求已删除', { exact: true })).toBeVisible()
+  await expect(page.getByText('需求已移入回收站', { exact: true })).toBeVisible()
   expect(calls.filter((c) => c.type === 'deleteDemand').map((c) => ({ id: c.id, revision: c.body.revision }))).toEqual([{ id: 'demand-1', revision: 1 }])
 })
 
@@ -2112,8 +2161,9 @@ test('global admin deletes a demand from the mobile admin card', async ({ page }
   await page.goto('/demand/publications?tab=requirements'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
   const card = page.locator('.demand-list-mobile .demand-card').filter({ hasText: '优化设备维护记录查询' })
   await card.getByRole('button', { name: '删除' }).click()
-  await page.locator('.el-message-box').getByRole('button', { name: '确认删除' }).click()
-  await expect(page.getByText('需求已删除', { exact: true })).toBeVisible()
+  const box = page.locator('.el-message-box'); await expect(box).toContainText('移入回收站')
+  await box.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('需求已移入回收站', { exact: true })).toBeVisible()
   expect(calls.some((c) => c.type === 'deleteDemand' && c.id === 'demand-1')).toBeTruthy()
 })
 
@@ -2203,6 +2253,86 @@ test('manager collection card and settings expose delete entry and recycle tab',
   await expect.poll(() => calls.filter((c) => c.type === 'restore')).toEqual([{ type: 'restore', key: 'A' }])
   await expect(page.getByText('收集单已恢复', { exact: true })).toBeVisible()
   await expect(row).toHaveCount(0)
+})
+
+test('manager deletes demand and restores it from recycle demands tab', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'manager')
+  await page.goto('/demand/publications?tab=requirements'); await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  const publishedRow = page.locator('.demand-list-desktop tr').filter({ hasText: '优化设备维护记录查询' })
+  await publishedRow.getByRole('button', { name: '删除', exact: true }).click()
+  const box = page.locator('.el-message-box'); await expect(box).toContainText('移入回收站')
+  await box.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('需求已移入回收站', { exact: true })).toBeVisible()
+  await page.goto('/demand/manage'); await page.getByRole('tab', { name: '回收站', exact: true }).click()
+  const panel = page.locator('.admin-recycle-panel')
+  await panel.getByRole('tab', { name: '需求', exact: true }).click()
+  const demandPanel = panel.locator('.recycle-demand-panel')
+  const deletedRow = demandPanel.locator('.el-table__row').filter({ hasText: '优化设备维护记录查询' })
+  await expect(deletedRow).toBeVisible()
+  await expect(demandPanel.locator('.el-table__row').filter({ hasText: '已删除的报表需求' })).toBeVisible()
+  await expect(demandPanel.locator('.el-table__row').filter({ hasText: '已删除的旧需求' })).toHaveCount(0)
+  await expect(demandPanel.getByRole('button', { name: '彻底删除', exact: true })).toHaveCount(0)
+  await expect(demandPanel).toContainText('仅显示可管理收集单下的已删除需求')
+  await expect(demandPanel).not.toContainText('原答卷仍保留在原表单数据中')
+  await noOverflow(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(deletedRow).toBeVisible()
+  await noOverflow(page)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await deletedRow.getByRole('button', { name: '恢复', exact: true }).click()
+  await page.getByRole('button', { name: '确认恢复', exact: true }).click()
+  await expect.poll(() => calls.filter((c) => c.type === 'restoreDemand')).toEqual([{ type: 'restoreDemand', id: 'demand-1' }])
+  await expect(page.getByText('需求已恢复', { exact: true })).toBeVisible()
+  await expect(deletedRow).toHaveCount(0)
+  await panel.getByRole('tab', { name: '收集单', exact: true }).click()
+  await expect(panel).toContainText('回收站为空')
+  await noOverflow(page)
+})
+
+test('global admin purges a deleted demand from recycle', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'all')
+  await page.goto('/demand/admin'); await page.getByRole('tab', { name: '回收站', exact: true }).click()
+  const panel = page.locator('.admin-recycle-panel')
+  await panel.getByRole('tab', { name: '需求', exact: true }).click()
+  const demandPanel = panel.locator('.recycle-demand-panel')
+  const row = demandPanel.locator('.el-table__row').filter({ hasText: '已删除的报表需求' })
+  await expect(row).toBeVisible()
+  await expect(row.getByRole('button', { name: '恢复', exact: true })).toBeVisible()
+  await expect(row.getByRole('button', { name: '彻底删除', exact: true })).toBeVisible()
+  await row.getByRole('button', { name: '彻底删除', exact: true }).click()
+  const prompt = page.locator('.el-message-box')
+  await expect(prompt).toContainText('原答卷保留')
+  await prompt.locator('input').fill('已删除的报表需求')
+  await prompt.getByRole('button', { name: '确认删除', exact: true }).click()
+  await expect.poll(() => calls.filter((c) => c.type === 'purgeDemand')).toEqual([{ type: 'purgeDemand', id: 'deleted-demand-2' }])
+  await expect(page.getByText('需求已彻底删除，原答卷仍保留', { exact: true })).toBeVisible()
+  await expect(row).toHaveCount(0)
+  await expect(demandPanel.locator('.el-table__row').filter({ hasText: '已删除的旧需求' })).toBeVisible()
+  await noOverflow(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await noOverflow(page)
+})
+
+test('non-manager recycle shows no deleted demands or purge actions', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'consoleOnly')
+  await page.goto('/demand/manage'); await page.getByRole('tab', { name: '回收站', exact: true }).click()
+  const panel = page.locator('.admin-recycle-panel')
+  await panel.getByRole('tab', { name: '需求', exact: true }).click()
+  const demandPanel = panel.locator('.recycle-demand-panel')
+  await expect(demandPanel.getByText('暂无已删除需求', { exact: true })).toBeVisible()
+  await expect(demandPanel.locator('.el-table__row')).toHaveCount(0)
+  await expect(demandPanel.getByRole('button', { name: '恢复', exact: true })).toHaveCount(0)
+  await expect(demandPanel.getByRole('button', { name: '彻底删除', exact: true })).toHaveCount(0)
+  await noOverflow(page)
+})
+
+test('viewer cannot enter management recycle page', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page, 'viewer')
+  await page.goto('/demand/manage')
+  await expect(page).toHaveURL(/\/demand\/home$/)
+  await expect(page.locator('.admin-recycle-panel')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
+  await expect(page.getByText('已删除的报表需求', { exact: true })).toHaveCount(0)
 })
 
 test('collection settings expose seven tabs and save basic plus deadline', async ({ page }) => {

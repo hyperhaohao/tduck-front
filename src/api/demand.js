@@ -34,6 +34,11 @@ export const message = (id, data, config) => request.post(`/demand-api/requests/
 export const followUp = (id, data, config) => request.post(`/demand-api/requests/${id}/followup`, data, config)
 export const deleteRequest = (id, data, config) =>
   request.post(`/demand-api/requests/${id}/delete`, data, config)
+export const deletedRequests = () => request.get('/demand-api/requests/deleted')
+export const restoreRequest = (id) =>
+  request.post(`/demand-api/requests/${encodeURIComponent(id)}/restore`)
+export const purgeRequest = (id) =>
+  request.post(`/demand-api/requests/${encodeURIComponent(id)}/purge`)
 export const markRead = (data) => request.post('/demand-api/read', data)
 
 /** 用整张工单生成简要公示；服务端开启深度思考并以 SSE 返回。 */

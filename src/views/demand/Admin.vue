@@ -130,35 +130,99 @@
             </el-tab-pane>
             <el-tab-pane label="回收站" name="recycle" lazy>
               <div v-loading="recycleLoading" class="admin-recycle-panel">
-                <el-table ref="recycleTable" :data="recycleRows" empty-text="回收站为空">
-                  <el-table-column label="收集单" :min-width="mobile ? 120 : 180">
-                    <template slot-scope="s"
-                      ><div class="recycle-title">{{ plain(s.row.name) }}</div>
-                      <small class="demand-muted"
-                        >删除于 {{ date(s.row.deletedAt)
-                        }}<template v-if="mobile"> · 需求 {{ s.row.demandCount }} / 答卷 {{ s.row.dataCount }}</template></small
-                      ></template
-                    >
-                  </el-table-column>
-                  <el-table-column v-if="!mobile" prop="demandCount" label="需求" width="70" />
-                  <el-table-column label="操作" :width="mobile ? 122 : 150">
-                    <template slot-scope="s"
-                      ><el-button v-if="s.row.canRestore" type="text" @click="restoreDeleted(s.row)"
-                        >恢复</el-button
-                      ><el-button
-                        v-if="s.row.canPurge"
-                        type="text"
-                        class="danger-text"
-                        :disabled="Number(s.row.demandCount) > 0 || Number(s.row.dataCount) > 0"
-                        @click="purgeDeleted(s.row)"
-                        >彻底删除</el-button
-                      ></template
-                    >
-                  </el-table-column>
-                </el-table>
-                <p v-if="isGlobal" class="demand-muted recycle-tip">
-                  已有需求或答卷的收集单不能彻底删除；请恢复后作废，或保留在回收站。
-                </p>
+                <div class="recycle-kind-tabs" role="tablist" aria-label="回收站分类">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="recycle-kind-tab"
+                    :class="{ 'is-active': recycleKind === 'forms' }"
+                    :aria-selected="recycleKind === 'forms'"
+                    @click="switchRecycleKind('forms')"
+                  >
+                    收集单
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="recycle-kind-tab"
+                    :class="{ 'is-active': recycleKind === 'demands' }"
+                    :aria-selected="recycleKind === 'demands'"
+                    @click="switchRecycleKind('demands')"
+                  >
+                    需求
+                  </button>
+                </div>
+                <template v-if="recycleKind === 'forms'">
+                  <el-table ref="recycleTable" :data="recycleRows" empty-text="回收站为空">
+                    <el-table-column label="收集单" :min-width="mobile ? 120 : 180">
+                      <template slot-scope="s"
+                        ><div class="recycle-title">{{ plain(s.row.name) }}</div>
+                        <small class="demand-muted"
+                          >删除于 {{ date(s.row.deletedAt)
+                          }}<template v-if="mobile"> · 需求 {{ s.row.demandCount }} / 答卷 {{ s.row.dataCount }}</template></small
+                        ></template
+                      >
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" prop="demandCount" label="需求" width="70" />
+                    <el-table-column label="操作" :width="mobile ? 122 : 150">
+                      <template slot-scope="s"
+                        ><el-button v-if="s.row.canRestore" type="text" @click="restoreDeleted(s.row)"
+                          >恢复</el-button
+                        ><el-button
+                          v-if="s.row.canPurge"
+                          type="text"
+                          class="danger-text"
+                          :disabled="Number(s.row.demandCount) > 0 || Number(s.row.dataCount) > 0"
+                          @click="purgeDeleted(s.row)"
+                          >彻底删除</el-button
+                        ></template
+                      >
+                    </el-table-column>
+                  </el-table>
+                  <p v-if="isGlobal" class="demand-muted recycle-tip">
+                    已有需求或答卷的收集单不能彻底删除；请恢复后作废，或保留在回收站。
+                  </p>
+                </template>
+                <div v-else v-loading="recycleDemandLoading" class="recycle-demand-panel">
+                  <el-table ref="recycleDemandTable" :data="recycleDemandRows" empty-text="暂无已删除需求">
+                    <el-table-column label="需求" :min-width="mobile ? 120 : 220">
+                      <template slot-scope="s"
+                        ><div class="recycle-title">{{ plain(s.row.title) || '未命名需求' }}</div>
+                        <small class="demand-muted"
+                          >{{ s.row.requestNo }}<template v-if="mobile"> · 删除于 {{ date(s.row.deletedAt) }}</template
+                          ><template v-if="s.row.deletedByName"> · 删除人 {{ s.row.deletedByName }}</template></small
+                        ></template
+                      >
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="所属收集单" :min-width="140">
+                      <template slot-scope="s">{{ plain(s.row.formName) }}</template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="填报人" width="110">
+                      <template slot-scope="s">{{ s.row.submitterName || '—' }}</template>
+                    </el-table-column>
+                    <el-table-column v-if="!mobile" label="删除时间" width="150">
+                      <template slot-scope="s">{{ date(s.row.deletedAt) }}</template>
+                    </el-table-column>
+                    <el-table-column label="操作" :width="mobile ? 122 : 150">
+                      <template slot-scope="s"
+                        ><el-button v-if="s.row.canRestore" type="text" @click="restoreDeletedDemand(s.row)"
+                          >恢复</el-button
+                        ><el-button
+                          v-if="s.row.canPurge"
+                          type="text"
+                          class="danger-text"
+                          @click="purgeDeletedDemand(s.row)"
+                          >彻底删除</el-button
+                        ></template
+                      >
+                    </el-table-column>
+                  </el-table>
+                  <p class="demand-muted recycle-tip">
+                    仅显示可管理收集单下的已删除需求，恢复后回到原收集单，需求相关消息、公示、审批与处理记录一并恢复。{{
+                      isGlobal ? '彻底删除将清理关联记录，原答卷仍保留在原表单数据中。' : ''
+                    }}
+                  </p>
+                </div>
               </div>
             </el-tab-pane>
           </el-tabs>
@@ -970,8 +1034,11 @@ export default {
       roleRows: [],
       roleUserId: '',
       listTab: 'forms',
+      recycleKind: 'forms',
       recycleRows: [],
       recycleLoading: false,
+      recycleDemandRows: [],
+      recycleDemandLoading: false,
       createVisible: false,
       createForm: { name: '', description: '' },
       mobile: window.innerWidth < 768,
@@ -1166,7 +1233,10 @@ export default {
       if (this.selected) this.syncSettingsRoute()
     },
     listTab(value) {
-      if (value === 'recycle') this.loadRecycle()
+      if (value === 'recycle') {
+        if (this.recycleKind === 'demands') this.loadRecycleDemands()
+        else this.loadRecycle()
+      }
     }
   },
   async created() {
@@ -1549,6 +1619,12 @@ export default {
         this.saving = false
       }
     },
+    switchRecycleKind(kind) {
+      if (kind === this.recycleKind) return
+      this.recycleKind = kind
+      if (kind === 'demands') this.loadRecycleDemands()
+      else this.loadRecycle()
+    },
     async loadRecycle() {
       this.recycleLoading = true
       try {
@@ -1558,6 +1634,61 @@ export default {
         })
       } finally {
         this.recycleLoading = false
+      }
+    },
+    async loadRecycleDemands() {
+      this.recycleDemandLoading = true
+      try {
+        this.recycleDemandRows = (await api.deletedRequests()).data || []
+        this.$nextTick(() => {
+          if (this.$refs.recycleDemandTable) this.$refs.recycleDemandTable.doLayout()
+        })
+      } finally {
+        this.recycleDemandLoading = false
+      }
+    },
+    async restoreDeletedDemand(row) {
+      if (!row || !row.canRestore) return
+      const name = this.plain(row.title) || row.requestNo || '未命名需求'
+      try {
+        await this.$confirm(`确认恢复需求「${name}」？恢复后将回到所属收集单。`, '恢复需求', {
+          type: 'warning',
+          confirmButtonText: '确认恢复',
+          cancelButtonText: '取消'
+        })
+      } catch (e) {
+        return
+      }
+      this.saving = true
+      try {
+        await api.restoreRequest(row.id)
+        this.$message.success('需求已恢复')
+        await this.loadRecycleDemands()
+        await this.load()
+      } finally {
+        this.saving = false
+      }
+    },
+    async purgeDeletedDemand(row) {
+      if (!row || !row.canPurge) return
+      const rawName = row.title || ''
+      const displayName = this.plain(rawName) || row.requestNo || '未命名需求'
+      try {
+        await this.$prompt(`彻底删除不可恢复，关联消息、公示、审批与处理记录将一并清理，原答卷保留。请输入需求标题「${displayName}」确认。`, '彻底删除需求', {
+          confirmButtonText: '确认删除',
+          cancelButtonText: '取消',
+          inputValidator: (value) => value === rawName || '标题不一致'
+        })
+      } catch (e) {
+        return
+      }
+      this.saving = true
+      try {
+        await api.purgeRequest(row.id)
+        this.$message.success('需求已彻底删除，原答卷仍保留')
+        await this.loadRecycleDemands()
+      } finally {
+        this.saving = false
       }
     },
     async restoreDeleted(row) {
@@ -2063,6 +2194,34 @@ export default {
   margin-bottom: 12px;
 }
 .admin-recycle-panel {
+  min-height: 120px;
+}
+.recycle-kind-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+.recycle-kind-tab {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #606266;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.recycle-kind-tab.is-active {
+  background: #fff;
+  color: #409eff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.recycle-demand-panel {
   min-height: 120px;
 }
 .recycle-title {
