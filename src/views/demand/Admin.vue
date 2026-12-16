@@ -4,6 +4,8 @@
       ><h1 class="demand-sr-title">{{ mode === 'admin' ? '后台管理' : '单据管理' }}</h1>
       <template v-if="canDocument">
         <template v-if="!selected">
+          <el-tabs v-model="listTab" class="admin-list-tabs">
+            <el-tab-pane label="收集单" name="forms">
           <div class="demand-toolbar">
             <div class="demand-pill-group" role="group" aria-label="按状态筛选收集单">
               <button
@@ -22,8 +24,7 @@
               <el-button v-if="isGlobal && mode === 'admin'" @click="$router.push('/project/my')">原表单后台</el-button>
             </div>
             <div class="admin-actions">
-              <el-button v-if="isGlobal && mode === 'admin'" @click="openRecycle">全局回收站</el-button
-              ><el-button v-if="isGlobal && mode === 'admin'" @click="openRoles">{{
+              <el-button v-if="isGlobal && mode === 'admin'" @click="openRoles">{{
                 permissionApi ? '平台权限授权' : '后台管理员授权'
               }}</el-button
               ><el-button v-if="canCreate" type="primary" icon="el-icon-plus" @click="createVisible = true"
@@ -114,7 +115,6 @@
                       >{{ form.voided ? '恢复' : '作废' }}</el-dropdown-item
                     >
                     <el-dropdown-item
-                      v-if="isGlobal"
                       command="delete"
                       role="menuitem"
                       class="is-danger"
@@ -127,6 +127,41 @@
             </article>
           </div>
           <el-empty v-if="!filtered.length" description="暂无收集单，请先新建" />
+            </el-tab-pane>
+            <el-tab-pane label="回收站" name="recycle" lazy>
+              <div v-loading="recycleLoading" class="admin-recycle-panel">
+                <el-table ref="recycleTable" :data="recycleRows" empty-text="回收站为空">
+                  <el-table-column label="收集单" :min-width="mobile ? 120 : 180">
+                    <template slot-scope="s"
+                      ><div class="recycle-title">{{ plain(s.row.name) }}</div>
+                      <small class="demand-muted"
+                        >删除于 {{ date(s.row.deletedAt)
+                        }}<template v-if="mobile"> · 需求 {{ s.row.demandCount }} / 答卷 {{ s.row.dataCount }}</template></small
+                      ></template
+                    >
+                  </el-table-column>
+                  <el-table-column v-if="!mobile" prop="demandCount" label="需求" width="70" />
+                  <el-table-column label="操作" :width="mobile ? 122 : 150">
+                    <template slot-scope="s"
+                      ><el-button v-if="s.row.canRestore" type="text" @click="restoreDeleted(s.row)"
+                        >恢复</el-button
+                      ><el-button
+                        v-if="s.row.canPurge"
+                        type="text"
+                        class="danger-text"
+                        :disabled="Number(s.row.demandCount) > 0 || Number(s.row.dataCount) > 0"
+                        @click="purgeDeleted(s.row)"
+                        >彻底删除</el-button
+                      ></template
+                    >
+                  </el-table-column>
+                </el-table>
+                <p v-if="isGlobal" class="demand-muted recycle-tip">
+                  已有需求或答卷的收集单不能彻底删除；请恢复后作废，或保留在回收站。
+                </p>
+              </div>
+            </el-tab-pane>
+          </el-tabs>
         </template>
         <template v-else>
           <div class="collection-admin-head">
@@ -157,7 +192,7 @@
                 selected.voided ? '恢复收集单' : '作废收集单'
               }}</el-button>
               <el-button
-                v-if="isGlobal && selected.canManage"
+                v-if="selected.canManage"
                 size="small"
                 type="danger"
                 plain
@@ -765,33 +800,6 @@
           ><el-button type="primary" :loading="saving" @click="create">创建并设计</el-button></span
         ></el-dialog
       >
-      <el-dialog title="全局回收站" :visible.sync="recycleVisible" :width="dialogWidth" append-to-body>
-        <el-table v-loading="recycleLoading" :data="recycleRows" empty-text="回收站为空">
-          <el-table-column label="收集单" :min-width="mobile ? 120 : 180">
-            <template slot-scope="s"
-              ><div class="recycle-title">{{ plain(s.row.name) }}</div>
-              <small class="demand-muted"
-                >删除于 {{ date(s.row.deletedAt)
-                }}<template v-if="mobile"> · 需求 {{ s.row.demandCount }} / 答卷 {{ s.row.dataCount }}</template></small
-              ></template
-            >
-          </el-table-column>
-          <el-table-column v-if="!mobile" prop="demandCount" label="需求" width="70" />
-          <el-table-column label="操作" :width="mobile ? 122 : 150">
-            <template slot-scope="s"
-              ><el-button type="text" @click="restoreDeleted(s.row)">恢复</el-button
-              ><el-button
-                type="text"
-                class="danger-text"
-                :disabled="Number(s.row.demandCount) > 0 || Number(s.row.dataCount) > 0"
-                @click="purgeDeleted(s.row)"
-                >彻底删除</el-button
-              ></template
-            >
-          </el-table-column>
-        </el-table>
-        <p class="demand-muted recycle-tip">已有需求或答卷的收集单不能彻底删除；请恢复后作废，或保留在回收站。</p>
-      </el-dialog>
       <el-dialog
         title="导入部门目录"
         :visible.sync="departmentImportVisible"
@@ -961,7 +969,7 @@ export default {
       rolesVisible: false,
       roleRows: [],
       roleUserId: '',
-      recycleVisible: false,
+      listTab: 'forms',
       recycleRows: [],
       recycleLoading: false,
       createVisible: false,
@@ -1156,6 +1164,9 @@ export default {
     },
     activeTab(value) {
       if (this.selected) this.syncSettingsRoute()
+    },
+    listTab(value) {
+      if (value === 'recycle') this.loadRecycle()
     }
   },
   async created() {
@@ -1513,13 +1524,14 @@ export default {
         this.saving = false
       }
     },
-    async deleteCollection(form) {      const demands = Number(form.demandCount || 0)
-      if (!this.isGlobal) return
+    async deleteCollection(form) {
+      const demands = Number(form.demandCount || 0)
+      if (!form || !form.canManage) return
       try {
         await this.$confirm(
           demands > 0
-            ? `「${this.plain(form.name)}」已有 ${demands} 条需求，删除后进入全局回收站，需求与答卷保留；建议先作废。确认删除？`
-            : `确认将「${this.plain(form.name)}」删除到全局回收站？`,
+            ? `「${this.plain(form.name)}」已有 ${demands} 条需求，删除后进入回收站，需求与答卷保留；建议先作废。确认删除？`
+            : `确认将「${this.plain(form.name)}」删除到回收站？`,
           '删除收集单',
           { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
         )
@@ -1537,20 +1549,19 @@ export default {
         this.saving = false
       }
     },
-    async openRecycle() {
-      this.recycleVisible = true
-      await this.loadRecycle()
-    },
     async loadRecycle() {
       this.recycleLoading = true
       try {
         this.recycleRows = (await api.deletedForms()).data || []
+        this.$nextTick(() => {
+          if (this.$refs.recycleTable) this.$refs.recycleTable.doLayout()
+        })
       } finally {
         this.recycleLoading = false
       }
     },
     async restoreDeleted(row) {
-      if (!this.isGlobal) return
+      if (!row || !row.canRestore) return
       try {
         await this.$confirm(`确认恢复「${this.plain(row.name)}」？`, '恢复收集单', {
           type: 'warning',
@@ -1571,7 +1582,7 @@ export default {
       }
     },
     async purgeDeleted(row) {
-      if (!this.isGlobal) return
+      if (!row || !row.canPurge) return
       if (Number(row.demandCount) > 0 || Number(row.dataCount) > 0) return
       const name = this.plain(row.name)
       try {
@@ -2047,6 +2058,12 @@ export default {
 }
 .danger-text {
   color: #f56c6c;
+}
+.admin-list-tabs ::v-deep .el-tabs__header {
+  margin-bottom: 12px;
+}
+.admin-recycle-panel {
+  min-height: 120px;
 }
 .recycle-title {
   overflow-wrap: anywhere;

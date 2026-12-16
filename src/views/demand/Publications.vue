@@ -96,7 +96,7 @@
                   <el-dropdown-item command="archive" icon="el-icon-box"
                     >归档本收集单</el-dropdown-item
                   >
-                  <el-dropdown-item v-if="isGlobal" command="delete" icon="el-icon-delete"
+                  <el-dropdown-item command="delete" icon="el-icon-delete"
                     >删除本收集单</el-dropdown-item
                   >
                 </el-dropdown-menu>
@@ -113,7 +113,6 @@
               >归档本收集单</el-button
             >
             <el-button
-              v-if="isGlobal"
               class="demand-desktop-only"
               size="small"
               type="danger"
@@ -434,7 +433,7 @@
               ><template slot-scope="s"
                 ><el-button type="text" @click.stop="openRequirement(s.row)">查看</el-button
                 ><el-button
-                  v-if="s.row.canManage && isGlobal"
+                  v-if="s.row.canManage"
                   type="text"
                   class="danger-text"
                   @click.stop="deleteRequirement(s.row)"
@@ -496,7 +495,7 @@
                     >查看</el-button
                   >
                   <el-button
-                    v-if="row.canManage && isGlobal"
+                    v-if="row.canManage"
                     size="mini"
                     type="text"
                     class="danger-text"
@@ -544,7 +543,6 @@
             detail.archived ? '恢复公示' : '归档公示'
           }}</el-button>
           <el-button
-            v-if="isGlobal"
             type="danger"
             plain
             :loading="managing"
@@ -668,9 +666,6 @@ export default {
     },
     canManageLedger() {
       return !!demandState.manage || !!demandState.global
-    },
-    isGlobal() {
-      return !!demandState.global
     },
     selectedCanManage() {
       return (
@@ -1043,7 +1038,7 @@ export default {
       if (row) row.unread = false
     },
     async deleteRequirement(row) {
-      if (!row.canManage || !this.isGlobal) return
+      if (!row.canManage) return
       try {
         await this.$confirm(
           `删除后，需求「${row.title}」的消息、已读和公示将不可恢复；原答卷仍保留在原表单数据中。确认删除？`,
@@ -1182,7 +1177,7 @@ export default {
       }
     },
     async removePublication() {
-      if (!this.detail || !this.isGlobal) return
+      if (!this.detail || !this.detail.canManage) return
       await this.$confirm(
         `确认删除公示「${this.detail.title}」？删除后不可恢复，需求保留并可重新发布。`,
         '删除公示',
@@ -1207,7 +1202,7 @@ export default {
       )
     },
     deleteSelected() {
-      if (!this.isGlobal) return
+      if (!this.selectedCanManage) return
       const targets = this.rows.filter((row) => row.formKey === this.selectedFormKey)
       if (!targets.length) return this.$message.info('暂无公示')
       return this.batchPublication(targets, '删除', (row) =>

@@ -614,7 +614,7 @@
             >{{ detail.publication.archived ? '恢复公示' : '归档公示' }}</el-button
           >
           <el-button
-            v-if="isGlobal && detail.publication && detail.publication.published"
+            v-if="detail.canManage && detail.publication && detail.publication.published"
             type="danger"
             plain
             :loading="managingPublication"
@@ -735,7 +735,7 @@ import {
   downloadAttachment,
   decideApproval
 } from '@/api/demand'
-import { decisions, progresses, implementationProgresses, outcomeDecisions, approvalStepStatuses, dueStatuses, extensionStatuses, demandState } from '@/utils/demand'
+import { decisions, progresses, implementationProgresses, outcomeDecisions, approvalStepStatuses, dueStatuses, extensionStatuses } from '@/utils/demand'
 import DemandWindowMaximize from './DemandWindowMaximize'
 export default {
   name: 'DemandDemandDetail',
@@ -790,9 +790,6 @@ export default {
     }
   },
   computed: {
-    isGlobal() {
-      return !!demandState.global
-    },
     availableActions() {
       const d = this.detail
       if (!d) return []
@@ -1412,7 +1409,7 @@ export default {
     },
     async removePublication() {
       const publication = this.detail && this.detail.publication
-      if (!publication || !this.isGlobal) return
+      if (!publication || !this.detail.canManage) return
       await this.$confirm(
         `确认删除公示「${this.detail.title}」？删除后不可恢复，需求保留并可重新发布。`,
         '删除公示',
