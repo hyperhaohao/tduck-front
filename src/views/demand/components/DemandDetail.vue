@@ -322,7 +322,7 @@
               <span>{{ feed.length }} 条</span>
             </div>
             <div ref="timelineScroll" class="detail-feed detail-timeline-scroll">
-              <el-timeline v-if="feed.length">
+              <el-timeline v-if="feed.length || nextStep">
                 <el-timeline-item
                   v-for="item in feed"
                   :key="item.id"
@@ -344,6 +344,22 @@
                       >
                     </div>
                     <p class="demand-preline">{{ item.content }}</p>
+                  </div>
+                </el-timeline-item>
+                <el-timeline-item
+                  v-if="nextStep"
+                  key="next-step"
+                  hollow
+                  placement="top"
+                  :class="['is-next-step', 'is-' + nextStepTone]"
+                  :data-next-step="nextStep.key"
+                >
+                  <div class="next-step-box" :class="'is-' + nextStepTone">
+                    <div class="next-step-head">
+                      <span class="next-step-tag">下一环节</span>
+                      <span class="next-step-label">{{ nextStep.label }}</span>
+                    </div>
+                    <p v-if="nextStep.detail" class="next-step-detail">{{ nextStep.detail }}</p>
                   </div>
                 </el-timeline-item>
               </el-timeline>
@@ -966,6 +982,12 @@ export default {
             String(a.createTime).localeCompare(String(b.createTime)) ||
             String(a.id).localeCompare(String(b.id))
         )
+    },
+    nextStep() {
+      return (this.detail && this.detail.nextStep) || null
+    },
+    nextStepTone() {
+      return (this.nextStep && this.nextStep.tone) || 'info'
     },
     displayFields() {
       const data = { ...(this.detail.originalData || {}) }
@@ -2053,6 +2075,92 @@ export default {
   font-size: 12.5px;
   line-height: 1.6;
 }
+.detail-feed ::v-deep .el-timeline-item.is-next-step .el-timeline-item__node {
+  left: calc(3px - var(--side-pad-left));
+  width: 12px;
+  height: 12px;
+  border: 2px solid #3370ff;
+  background: #fff;
+  box-sizing: border-box;
+}
+.detail-feed ::v-deep .el-timeline-item.is-next-step.is-warning .el-timeline-item__node {
+  border-color: #e6a23c;
+}
+.detail-feed ::v-deep .el-timeline-item.is-next-step.is-danger .el-timeline-item__node {
+  border-color: #f56c6c;
+}
+.detail-feed ::v-deep .el-timeline-item.is-next-step.is-success .el-timeline-item__node {
+  border-color: #67c23a;
+}
+.detail-feed ::v-deep .el-timeline-item.is-next-step.is-muted .el-timeline-item__node {
+  border-color: #909399;
+}
+.next-step-box {
+  padding: 9px 10px;
+  border: 1px dashed #b3c7f7;
+  border-radius: 8px;
+  background: #f7faff;
+}
+.next-step-box.is-warning {
+  border-color: #e6c58c;
+  background: #fdf8ef;
+}
+.next-step-box.is-danger {
+  border-color: #f3b6b6;
+  background: #fef5f5;
+}
+.next-step-box.is-success {
+  border-color: #b3dd9f;
+  background: #f5fbf1;
+}
+.next-step-box.is-muted {
+  border-color: #d3d7de;
+  background: #f7f8fa;
+}
+.next-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #303133;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.next-step-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: #3370ff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.next-step-box.is-warning .next-step-tag,
+.next-step-box.is-warning .next-step-label {
+  color: #b26a00;
+}
+.next-step-box.is-danger .next-step-tag,
+.next-step-box.is-danger .next-step-label {
+  color: #d9534f;
+}
+.next-step-box.is-success .next-step-tag,
+.next-step-box.is-success .next-step-label {
+  color: #529b2e;
+}
+.next-step-box.is-muted .next-step-tag,
+.next-step-box.is-muted .next-step-label {
+  color: #606266;
+}
+.next-step-detail {
+  margin: 4px 0 0;
+  color: #8f959e;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .action-form {
   display: flex;
   flex-direction: column;
@@ -2354,6 +2462,17 @@ export default {
   }
   .feed-item p {
     font-size: 13px;
+    line-height: 1.65;
+  }
+  .next-step-box {
+    padding: 10px 12px;
+    border-radius: 10px;
+  }
+  .next-step-head {
+    font-size: 13px;
+  }
+  .next-step-detail {
+    font-size: 12.5px;
     line-height: 1.65;
   }
   .action-form {

@@ -59,6 +59,7 @@
                     <span class="demand-card-status-dot" aria-hidden="true" />
                     <span>{{ formStatus(form).text }}</span>
                   </span>
+                  <demand-managers :names="form.managerNames" />
                   <span class="demand-card-meta-end">
                     <span class="demand-card-count">{{
                       Number(form.demandCount) > 0 ? form.demandCount + ' 条需求' : '暂无需求'
@@ -969,6 +970,7 @@ import { createFormRequest } from '@/api/project/form'
 import { refreshDemand } from '@/utils/demand'
 import DemandCardCover from './components/DemandCardCover'
 import DemandColumnConfigPanel from './components/DemandColumnConfigPanel'
+import DemandManagers from './components/DemandManagers'
 export default {
   name: 'DemandAdmin',
   props: {
@@ -976,7 +978,8 @@ export default {
   },
   components: {
     DemandCardCover,
-    DemandColumnConfigPanel
+    DemandColumnConfigPanel,
+    DemandManagers
   },
   data() {
     return {
@@ -1273,6 +1276,23 @@ export default {
     },
     async load() {
       this.forms = (await api.adminForms()).data
+    },
+    async refreshManagerNames() {
+      if (!this.selected) return
+      const key = this.selected.formKey
+      try {
+        const rows = (await api.adminForms()).data || []
+        const row = rows.find((item) => item.formKey === key)
+        if (!row) return
+        const names = row.managerNames || []
+        this.forms.forEach((form) => {
+          if (form.formKey === key) this.$set(form, 'managerNames', names)
+        })
+        if (this.selected && this.selected.formKey === key)
+          this.$set(this.selected, 'managerNames', names)
+      } catch (e) {
+        // 管理员姓名刷新失败不影响权限保存结果，下次加载列表时恢复。
+      }
     },
     async create() {
       if (!this.createForm.name.trim()) return this.$message.warning('请填写收集单名称')
@@ -1948,6 +1968,7 @@ export default {
         await this.persistGrant(row)
         this.$message.success(row.rowType === 'department' ? '部门权限已保存' : '成员权限已保存')
         await this.loadRequired()
+        await this.refreshManagerNames()
         window.dispatchEvent(new Event('demand-updated'))
       } finally {
         this.saving = false
@@ -1978,6 +1999,7 @@ export default {
         if (failed) this.$message.warning(`已保存 ${saved} 项，${failed} 项保存失败，请重试`)
         else this.$message.success('成员与部门权限已保存')
         await this.loadRequired()
+        await this.refreshManagerNames()
         window.dispatchEvent(new Event('demand-updated'))
       } finally {
         this.bulkSaving = false
@@ -2005,6 +2027,7 @@ export default {
         }
         this.$message.success(`${kind}授权已移除`)
         await this.loadRequired()
+        await this.refreshManagerNames()
         window.dispatchEvent(new Event('demand-updated'))
       } finally {
         this.saving = false

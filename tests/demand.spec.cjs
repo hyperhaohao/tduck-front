@@ -89,8 +89,8 @@ function capabilityResponse(role, opts = {}) {
   return capabilities
 }
 const formSeed = [
-  { formKey: 'A', name: '信息化需求征集', summary: '征集业务系统优化、报表改进与工作流程建议。', status: 2, published: true, visibility: 'LOGIN', allowAnonymous: true, revision: 0, demandCount: 2, collectOnly: false, canFill: true, canHandle: true, canManage: true },
-  { formKey: 'B', name: '设备改善需求征集', summary: '提交设备维护、现场改善和安全优化需求。', status: 2, published: true, visibility: 'LOGIN', allowAnonymous: false, revision: 0, demandCount: 0, collectOnly: false, canFill: true, canHandle: true, canManage: true }
+  { formKey: 'A', name: '信息化需求征集', summary: '征集业务系统优化、报表改进与工作流程建议。', status: 2, published: true, visibility: 'LOGIN', allowAnonymous: true, revision: 0, demandCount: 2, collectOnly: false, canFill: true, canHandle: true, canManage: true, managerNames: ['测试创建人', '测试管理员'] },
+  { formKey: 'B', name: '设备改善需求征集', summary: '提交设备维护、现场改善和安全优化需求。', status: 2, published: true, visibility: 'LOGIN', allowAnonymous: false, revision: 0, demandCount: 0, collectOnly: false, canFill: true, canHandle: true, canManage: true, managerNames: ['设备管理员甲', '设备管理员乙', '设备管理员丙'] }
 ]
 let forms = []
 let deletedFormBackup = {}
@@ -212,7 +212,10 @@ function makeDetail(opts = {}) {
       }]
     : []
   const handlerId = opts.handlerId === undefined ? row.handlerId : opts.handlerId
-  return { ...row, handlerId, handlerName: handlerId ? row.handlerName : null, collectOnly, decision: opts.pendingDecision ? 'PENDING' : row.decision, dueAt: opts.dueAt || null, dueStatus: opts.dueStatus || (opts.dueAt ? 'NORMAL' : 'NONE'), dueWarnHours: 24, handleDays: opts.handleDays == null ? 3 : opts.handleDays, extension: opts.extension || { status: 'NONE', dueAt: null, reason: '', applyAt: null, decidedByName: null, decidedAt: null, comment: '' }, canUrge: !!opts.canUrge, canApplyExtension: !!opts.canApplyExtension, canDecideExtension: !!opts.canDecideExtension, urgeCount: 0, department: opts.department || ['瑞玛电气 / 技术中心'], canViewTable: staff, canHandle: !collectOnly && staff && opts.canHandle !== false, canAssign: !collectOnly && staff && opts.canAssign !== false, canPublish: !collectOnly && staff && opts.canPublish !== false, canManage: staff && opts.canManage !== false, canFollowUp: !collectOnly && !!opts.canFollowUp, followupPending: !collectOnly && !!opts.followupPending, publicationSkipped: false, approvalStatus, approvalMode, approvalStep, approvalSteps: opts.approvalSteps || defaultSteps, approvalLeaderName: opts.approvalLeaderName || null, approvalComment: opts.approvalComment || '', canApprove: !!opts.canApprove, originalData: opts.originalData || { title: row.title, description: '希望能按设备编号查询维护历史，减少重复查找。' }, formFields: opts.formFields || [{ value: 'title', label: '需求标题' }, { value: 'description', label: '需求说明' }], reason: '采纳，已安排实施。', completion: '', messages: opts.noReply ? [] : [{ id: 'reply-1', kind: 'REPLY', authorName: '测试经办人', content: '已完成初步评估，目前正在实施。', createTime: '2026-11-13 10:00:00' }], publication: opts.publication || null }
+  const defaultNextStep = collectOnly
+    ? { key: 'COLLECT_ONLY', label: '仅收集信息，无需后续处理', detail: null, tone: 'muted', terminal: true }
+    : { key: 'IMPLEMENT', label: staff ? '待经办人推进实施' : '等待实施进展更新', detail: staff ? '经办人：测试经办人 · 实施中' : null, tone: 'info', terminal: false }
+  return { ...row, handlerId, handlerName: handlerId ? row.handlerName : null, collectOnly, decision: opts.pendingDecision ? 'PENDING' : row.decision, dueAt: opts.dueAt || null, dueStatus: opts.dueStatus || (opts.dueAt ? 'NORMAL' : 'NONE'), dueWarnHours: 24, handleDays: opts.handleDays == null ? 3 : opts.handleDays, extension: opts.extension || { status: 'NONE', dueAt: null, reason: '', applyAt: null, decidedByName: null, decidedAt: null, comment: '' }, canUrge: !!opts.canUrge, canApplyExtension: !!opts.canApplyExtension, canDecideExtension: !!opts.canDecideExtension, urgeCount: 0, department: opts.department || ['瑞玛电气 / 技术中心'], canViewTable: staff, canHandle: !collectOnly && staff && opts.canHandle !== false, canAssign: !collectOnly && staff && opts.canAssign !== false, canPublish: !collectOnly && staff && opts.canPublish !== false, canManage: staff && opts.canManage !== false, canFollowUp: !collectOnly && !!opts.canFollowUp, followupPending: !collectOnly && !!opts.followupPending, publicationSkipped: false, approvalStatus, approvalMode, approvalStep, approvalSteps: opts.approvalSteps || defaultSteps, approvalLeaderName: opts.approvalLeaderName || null, approvalComment: opts.approvalComment || '', canApprove: !!opts.canApprove, nextStep: opts.nextStep === undefined ? defaultNextStep : opts.nextStep, originalData: opts.originalData || { title: row.title, description: '希望能按设备编号查询维护历史，减少重复查找。' }, formFields: opts.formFields || [{ value: 'title', label: '需求标题' }, { value: 'description', label: '需求说明' }], reason: '采纳，已安排实施。', completion: '', messages: opts.noReply ? [] : [{ id: 'reply-1', kind: 'REPLY', authorName: '测试经办人', content: '已完成初步评估，目前正在实施。', createTime: '2026-11-13 10:00:00' }], publication: opts.publication || null }
 }
 async function mockApi(page, role = 'all', opts = {}) {
   detail = makeDetail(opts)
@@ -493,13 +496,22 @@ async function mockApi(page, role = 'all', opts = {}) {
         const next = { userId: memberId, name: (memberGrants[index] || {}).name || memberId, ...body }
         if (index >= 0) memberGrants[index] = next
         else memberGrants.push(next)
+        const form = forms.find((item) => item.formKey === key)
+        if (form && body && typeof body.canManage === 'boolean') {
+          const names = (form.managerNames || []).filter((name) => name !== next.name)
+          if (body.canManage) names.push(next.name)
+          form.managerNames = names
+        }
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
       }
       if (route.request().method() === 'DELETE') {
         if (options.failRemoveMember)
           return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 409, msg: '每个收集单至少保留一名有效单据管理员' }) })
         calls.push({ type: 'removeMember', key, memberId })
+        const removed = memberGrants.find((m) => String(m.userId) === memberId)
         memberGrants = memberGrants.filter((m) => String(m.userId) !== memberId)
+        const form = forms.find((item) => item.formKey === key)
+        if (form && removed) form.managerNames = (form.managerNames || []).filter((name) => name !== removed.name)
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, data: null, msg: null }) })
       }
     }
@@ -794,7 +806,11 @@ async function mockApi(page, role = 'all', opts = {}) {
       calls.push({ type: 'createEntry', body })
       data = { id: 'demand-entry-' + calls.length, requestNo: 'REQ-20261205-ENTRY', title: (body.values && body.values.f1) || '需求反馈', submitterId: body.submitterId || null, submitterName: body.submitterId ? '测试经办人' : '测试员工' }
     }
-    else if (/^\/demand-api\/forms\//.test(api)) data = { managed: true, allowAnonymous: api.endsWith('/A'), ...(options.formColumnConfig ? { columnConfig: options.formColumnConfig } : {}) }
+    else if (/^\/demand-api\/forms\//.test(api)) {
+      const formKey = decodeURIComponent(api.split('/')[3])
+      const form = forms.find((item) => item.formKey === formKey)
+      data = { managed: true, allowAnonymous: api.endsWith('/A'), managerNames: form ? form.managerNames || [] : [], ...(options.formColumnConfig ? { columnConfig: options.formColumnConfig } : {}) }
+    }
     else if (api === '/demand-api/requests') {
       const formKey = url.searchParams.get('formKey')
       const scope = url.searchParams.get('scope')
@@ -4215,4 +4231,147 @@ test('manager urges handler and approves extension', async ({ page }) => {
   await expect(page.getByText('已同意延期', { exact: true })).toBeVisible()
   const call = calls.find((c) => c.type === 'extensionDecision')
   expect(call.body.approve).toBe(true)
+})
+
+test('collection and admin cards show compact managers with full names on click', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
+  await page.goto('/demand/home')
+  const cardA = page.locator('.collection-grid .demand-card').filter({ hasText: '信息化需求征集' })
+  const cardB = page.locator('.collection-grid .demand-card').filter({ hasText: '设备改善需求征集' })
+  await expect(cardA.locator('.demand-managers-text')).toHaveText('测试创建人、测试管理员')
+  await expect(cardA.locator('.demand-managers')).toHaveAttribute('title', '单据管理员：测试创建人、测试管理员')
+  await expect(cardB.locator('.demand-managers-text')).toHaveText('设备管理员甲、设备管理员乙 等3人')
+  await expect(cardB.locator('.demand-managers')).toHaveAttribute('title', '单据管理员：设备管理员甲、设备管理员乙、设备管理员丙')
+  const metaHeights = await page.locator('.collection-grid .demand-card-meta').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
+  expect(metaHeights.every((height) => height <= 24)).toBeTruthy()
+  const before = page.url()
+  await cardB.locator('.demand-managers').click()
+  const popover = page.locator('.demand-managers-popover:visible')
+  await expect(popover).toBeVisible()
+  await expect(popover).toContainText('设备管理员甲、设备管理员乙、设备管理员丙')
+  expect(page.url()).toBe(before)
+  await page.goto('/demand/admin')
+  const adminCard = page.locator('.admin-form-list .demand-card').filter({ hasText: '信息化需求征集' })
+  await expect(adminCard.locator('.demand-managers-text')).toHaveText('测试创建人、测试管理员')
+  await adminCard.locator('.demand-managers').click()
+  await expect(page.locator('.demand-managers-popover:visible')).toContainText('测试创建人、测试管理员')
+  await noOverflow(page); await noInnerOverflow(page)
+})
+
+test('admin permission save and remove refresh card manager names', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await login(page); await mockApi(page)
+  await page.goto('/demand/admin')
+  let drawer = await openCollectionSettings(page, '信息化需求征集', '成员与权限')
+  const memberRow = drawer.locator('.member-grant-table .el-table__row').filter({ hasText: '测试经办人' }).first()
+  await memberRow.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('成员权限已保存', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '返回收集单' }).click()
+  const card = page.locator('.admin-form-list .demand-card').filter({ hasText: '信息化需求征集' })
+  await expect(card.locator('.demand-managers')).toHaveAttribute('title', /测试经办人/)
+  drawer = await openCollectionSettings(page, '信息化需求征集', '成员与权限')
+  const again = drawer.locator('.member-grant-table .el-table__row').filter({ hasText: '测试经办人' }).first()
+  await again.getByRole('button', { name: '移除', exact: true }).click()
+  await page.getByRole('button', { name: '确认移除' }).click()
+  await expect(page.getByText('成员授权已移除', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '返回收集单' }).click()
+  await expect(page.locator('.admin-form-list .demand-card').filter({ hasText: '信息化需求征集' }).locator('.demand-managers')).not.toHaveAttribute('title', /测试经办人/)
+})
+
+test('fill page shows compact managers and stays on one line on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 }); await mockApi(page)
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/s/A')
+  const header = page.locator('.demand-write-header')
+  const managers = header.locator('.demand-managers')
+  await expect(managers).toBeVisible()
+  await expect(managers).toContainText('单据管理员：')
+  await expect(managers).toContainText('测试创建人、测试管理员')
+  await managers.click()
+  const popover = page.locator('.demand-managers-popover:visible')
+  await expect(popover).toBeVisible()
+  await expect(popover).toContainText('单据管理员')
+  await expect(popover).toContainText('测试创建人、测试管理员')
+  expect(errors).toEqual([])
+  await noOverflow(page)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 740 })
+    await page.reload()
+    const mobileHeader = page.locator('.demand-write-header')
+    await expect(mobileHeader.locator('.demand-managers')).toBeVisible()
+    const geometry = await mobileHeader.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const managerRect = el.querySelector('.demand-managers').getBoundingClientRect()
+      const links = [...el.querySelectorAll('a')].map((a) => a.getBoundingClientRect())
+      return { header: { left: rect.left, right: rect.right, height: rect.height }, managers: { left: managerRect.left, right: managerRect.right }, links: links.map((link) => ({ width: link.width })) }
+    })
+    expect(geometry.header.height).toBeLessThanOrEqual(56)
+    expect(geometry.managers.left).toBeGreaterThanOrEqual(geometry.header.left)
+    expect(geometry.managers.right).toBeLessThanOrEqual(geometry.header.right + 1)
+    expect(geometry.links.every((link) => link.width > 0)).toBeTruthy()
+    await noOverflow(page)
+  }
+})
+
+test('timeline appends a next-step node without counting it as a record', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await login(page)
+  const nextStep = { key: 'APPROVAL', label: '待部门主管审批', detail: '总部 / 技术部 / 研发组 · 人员20', tone: 'warning', terminal: false }
+  await mockApi(page, 'all', { noReply: true, nextStep })
+  await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const drawer = detailDialog(page)
+  await expect(drawer.locator('.detail-side-head span')).toHaveText('0 条')
+  await expect(detailTimeline(page).getByText('暂无回复、备注或操作记录。', { exact: true })).toBeVisible()
+  const node = detailTimeline(page).locator('.el-timeline-item.is-next-step')
+  await expect(node).toBeVisible()
+  await expect(node).toHaveClass(/is-warning/)
+  await expect(node.locator('.next-step-tag')).toHaveText('下一环节')
+  await expect(node.locator('.next-step-label')).toHaveText('待部门主管审批')
+  await expect(node.locator('.next-step-detail')).toHaveText('总部 / 技术部 / 研发组 · 人员20')
+  await expect(detailTimeline(page).locator('.feed-item')).toHaveCount(0)
+  await expect(detailTimeline(page).locator('.el-timeline-item')).toHaveCount(1)
+  const nodeStyle = await node.locator('.el-timeline-item__node').evaluate((el) => { const style = getComputedStyle(el); return { border: style.borderTopColor, background: style.backgroundColor } })
+  expect(nodeStyle.border).not.toBe(nodeStyle.background)
+  await noOverflow(page)
+})
+
+test('timeline shows implemented and terminal next-step states with mobile fit', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await login(page)
+  await mockApi(page, 'all')
+  await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const drawer = detailDialog(page)
+  await expect(drawer.locator('.detail-side-head span')).toHaveText('1 条')
+  const node = detailTimeline(page).locator('.el-timeline-item.is-next-step')
+  await expect(node).toHaveClass(/is-info/)
+  await expect(node.locator('.next-step-label')).toHaveText('待经办人推进实施')
+  await expect(node.locator('.next-step-detail')).toHaveText('经办人：测试经办人 · 实施中')
+  await expect(detailTimeline(page).locator('.feed-item')).toHaveCount(1)
+  await expect(detailTimeline(page).locator('.el-timeline-item')).toHaveCount(2)
+  await closeDetail(page)
+
+  await page.unroute('**/*')
+  await mockApi(page, 'all', { nextStep: { key: 'COMPLETED', label: '已完成，流程结束', detail: null, tone: 'success', terminal: true } })
+  await page.reload()
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.getByRole('button', { name: '查看', exact: true }).first().click()
+  const terminal = detailDialog(page).locator('.el-timeline-item.is-next-step')
+  await expect(terminal).toHaveClass(/is-success/)
+  await expect(terminal.locator('.next-step-label')).toHaveText('已完成，流程结束')
+  await expect(terminal.locator('.next-step-detail')).toHaveCount(0)
+  await closeDetail(page)
+
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/demand/pending')
+  await page.getByRole('button', { name: '进入信息化需求征集' }).click()
+  await page.locator('.demand-list-mobile').getByRole('button', { name: '查看', exact: true }).first().click()
+  const mobile = detailDialog(page)
+  await mobile.getByRole('tab', { name: /处理记录/ }).click()
+  const mobileNode = detailTimeline(page).locator('.el-timeline-item.is-next-step')
+  await expect(mobileNode).toBeVisible()
+  await expect(mobileNode.locator('.next-step-label')).toHaveText('已完成，流程结束')
+  await noOverflow(page)
+  const overflow = await detailTimeline(page).evaluate((el) => el.scrollWidth - el.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(1)
 })

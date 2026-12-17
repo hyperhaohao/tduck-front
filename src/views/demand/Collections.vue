@@ -101,6 +101,7 @@
               <span class="demand-card-status-dot" aria-hidden="true" />
               <span>{{ expired(form) ? '已截止' : '收集中' }}</span>
             </span>
+            <demand-managers :names="form.managerNames" />
             <span class="demand-card-meta-end">{{ deadlineText(form) }}</span>
           </div>
           <div class="demand-tags demand-card-tags">
@@ -144,9 +145,10 @@ import draggable from 'vuedraggable'
 import { listForms, sortForms } from '@/api/demand'
 import { demandState } from '@/utils/demand'
 import DemandCardCover from './components/DemandCardCover'
+import DemandManagers from './components/DemandManagers'
 export default {
   name: 'DemandCollections',
-  components: { DemandCardCover, draggable },
+  components: { DemandCardCover, DemandManagers, draggable },
   data() {
     return {
       forms: [],

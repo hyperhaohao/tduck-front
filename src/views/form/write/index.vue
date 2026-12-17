@@ -2,6 +2,11 @@
   <div class="write-container">
     <div v-if="demandMeta.managed" class="demand-write-header">
       <router-link to="/demand/home">{{ $brand.name }}</router-link>
+      <demand-managers
+        class="demand-write-managers"
+        :names="demandMeta.managerNames || []"
+        show-label
+      />
       <div>
         <router-link v-if="logged" to="/demand/mine">我的需求</router-link
         ><router-link to="/demand/lookup">匿名需求查询</router-link>
@@ -105,6 +110,7 @@ import { checkWritePwdRequest, getPublicSettingsRequest, getWriteSettingStatusRe
 import { jumpUrl } from './SubmitJump'
 import { checkWriteCountCap, saveWriteCount } from '@/views/form/write/DeviceWriteCount'
 import FormQrcode from '@/views/form/write/FormQrcode.vue'
+import DemandManagers from '@/views/demand/components/DemandManagers.vue'
 
 const uaParser = require('ua-parser-js')
 const ua = uaParser(navigator.userAgent)
@@ -115,6 +121,7 @@ export default {
   name: 'WriteView',
   components: {
     FormQrcode,
+    DemandManagers,
     BizProjectForm
   },
   mixins: [TduckFormMixin],
@@ -446,10 +453,17 @@ export default {
 .demand-write-header a {
   color: #3370ff;
   text-decoration: none;
+  flex: none;
 }
 .demand-write-header > div {
   display: flex;
+  flex: none;
   gap: 18px;
+}
+.demand-write-header .demand-write-managers {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 280px;
 }
 .demand-write-mode {
   max-width: 900px;
@@ -501,9 +515,20 @@ export default {
 }
 @media (max-width: 767px) {
   .demand-write-header {
-    padding: 16px;
+    padding: 12px 16px;
     font-size: 13px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+  .demand-write-header > div {
+    gap: 12px;
+  }
+  .demand-write-header .demand-write-managers {
+    flex: 1 1 0;
+    max-width: none;
+  }
+  .demand-write-header ::v-deep .demand-managers-label {
+    display: none;
   }
   .demand-write-mode {
     margin: 12px;
