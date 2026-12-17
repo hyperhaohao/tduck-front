@@ -1,3 +1,14 @@
+const legacyRecycleRedirect = (to, from, next) => {
+  if (to.query && to.query.tab === 'recycle') {
+    const query = { ...to.query }
+    delete query.tab
+    delete query.form
+    next({ path: '/demand/recycle', query })
+  } else {
+    next()
+  }
+}
+
 export default [
   {
     path: '/demand',
@@ -27,6 +38,11 @@ export default [
         meta: { requireLogin: true, title: '需求台账' }
       },
       {
+        path: 'recycle',
+        component: () => import('@/views/demand/Recycle'),
+        meta: { requireLogin: true, title: '回收站' }
+      },
+      {
         path: 'messages',
         component: () => import('@/views/demand/Notices'),
         meta: { requireLogin: true, title: '消息中心' }
@@ -40,6 +56,7 @@ export default [
         path: 'manage',
         component: () => import('@/views/demand/Admin'),
         props: { mode: 'manage' },
+        beforeEnter: legacyRecycleRedirect,
         meta: { requireLogin: true, title: '单据管理' }
       },
       {
@@ -51,6 +68,7 @@ export default [
         path: 'admin',
         component: () => import('@/views/demand/Admin'),
         props: { mode: 'admin' },
+        beforeEnter: legacyRecycleRedirect,
         meta: { requireLogin: true, title: '后台管理' }
       },
       {

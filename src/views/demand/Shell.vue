@@ -155,6 +155,12 @@
                 title="未读公示数" /></span
           ></el-menu-item>
           <el-menu-item
+            v-if="logged && (state.global || state.documentAccess)"
+            index="/demand/recycle"
+            aria-label="回收站"
+            ><i class="el-icon-refresh-left" /><span slot="title">回收站</span></el-menu-item
+          >
+          <el-menu-item
             v-if="logged && state.documentAccess && !state.global"
             index="/demand/manage"
             aria-label="单据管理"

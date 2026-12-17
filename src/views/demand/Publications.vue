@@ -1041,7 +1041,7 @@ export default {
       if (!row.canManage) return
       try {
         await this.$confirm(
-          `删除后，需求「${row.title}」将移入回收站，可在单据管理/后台管理的「回收站」页签中恢复；原答卷仍保留在原表单数据中。确认删除？`,
+          `删除后，需求「${row.title}」将移入回收站，可在左侧「回收站」中恢复；原答卷仍保留在原表单数据中。确认删除？`,
           '删除需求',
           { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
         )

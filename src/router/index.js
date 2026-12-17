@@ -59,6 +59,14 @@ router.beforeEach(async (to, from, next) => {
   const globalPath =
     /^\/(home|manage)(\/|$)/.test(to.path) ||
     (/^\/project\//.test(to.path) && !publicProject && !consolePath)
+  if ((demandAdminPath || demandManagePath) && to.query && to.query.tab === 'recycle') {
+    const query = { ...to.query }
+    delete query.tab
+    delete query.form
+    next({ path: '/demand/recycle', query })
+    NProgress.done()
+    return
+  }
   if ((consolePath || globalPath || demandAdminPath || demandManagePath || demandUsersPath) && store.getters['user/isLogin']) {
     try {
       const permissions = await refreshDemand()

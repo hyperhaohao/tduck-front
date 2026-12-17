@@ -35,6 +35,9 @@ export const followUp = (id, data, config) => request.post(`/demand-api/requests
 export const deleteRequest = (id, data, config) =>
   request.post(`/demand-api/requests/${id}/delete`, data, config)
 export const deletedRequests = () => request.get('/demand-api/requests/deleted')
+export const deletedRequestSummary = () => request.get('/demand-api/requests/deleted/summary')
+export const deletedRequestPage = (params) =>
+  request.get('/demand-api/requests/deleted/page', { params })
 export const restoreRequest = (id) =>
   request.post(`/demand-api/requests/${encodeURIComponent(id)}/restore`)
 export const purgeRequest = (id) =>
